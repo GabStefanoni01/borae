@@ -3,6 +3,8 @@ package com.borae.auth;
 import com.borae.auth.dto.PasswordResetConfirmRequest;
 import com.borae.identity.UserAccount;
 import com.borae.identity.UserAccountRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -22,6 +24,7 @@ import java.util.Locale;
 
 @Service
 public class PasswordResetService {
+    private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String GENERIC_MESSAGE =
             "Se existir uma conta associada a esse e-mail, enviaremos as instruções para redefinir a senha.";
@@ -50,7 +53,11 @@ public class PasswordResetService {
     public String requestReset(String email) {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         var candidate = users.findByEmail(normalized);
-        if (candidate.isEmpty() || !candidate.get().isActive() || emailSender == null) {
+        if (candidate.isEmpty() || !candidate.get().isActive()) {
+            return GENERIC_MESSAGE;
+        }
+        if (emailSender == null) {
+            log.error("Password reset email was not sent: no email sender is configured.");
             return GENERIC_MESSAGE;
         }
 
@@ -68,7 +75,8 @@ public class PasswordResetService {
         try {
             emailSender.sendPasswordReset(user.getEmail(), resetUrl);
         } catch (RuntimeException exception) {
-            // Não expõe falha de envio nem existência da conta ao solicitante.
+            // Registra a falha apenas no servidor, sem expor dados da conta ou do token.
+            log.error("Password reset email delivery request failed through the configured provider.", exception);
             tokens.deleteAllByUserId(user.getId());
         }
         return GENERIC_MESSAGE;
