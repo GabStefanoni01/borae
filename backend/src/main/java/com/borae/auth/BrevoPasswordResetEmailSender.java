@@ -55,14 +55,8 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
                 .toBodilessEntity();
             log.info("Brevo accepted password reset email request: httpStatus={}", response.getStatusCode().value());
         } catch (RestClientResponseException exception) {
-            String providerBody = exception.getResponseBodyAsString();
-            providerBody = providerBody.replaceAll("(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}", "[redacted-email]");
-            providerBody = providerBody.replaceAll("(?i)(token=)[^&\\\\s\\\\\"]+", "$1[redacted]");
-            if (providerBody.length() > 500) {
-                providerBody = providerBody.substring(0, 500);
-            }
-            log.error("Brevo rejected password reset email request: httpStatus={}, response={}",
-                    exception.getStatusCode().value(), providerBody);
+            log.error("Brevo rejected password reset email request: httpStatus={}",
+                    exception.getStatusCode().value());
             throw exception;
         }
     }
