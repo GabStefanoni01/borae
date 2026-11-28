@@ -165,6 +165,21 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
+    void shouldRejectPasswordsThatExceedBcryptUtf8ByteLimit() throws Exception {
+        String body = objectMapper.writeValueAsString(Map.of(
+                "fullName", "Pessoa Teste",
+                "email", "utf8-" + UUID.randomUUID() + "@example.com",
+                // 19 emoji occupy 76 UTF-8 bytes but fewer than 72 Java characters.
+                "password", "😀".repeat(19)
+        ));
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void shouldRejectDuplicateEmail() throws Exception {
         String email = "duplicate-" + UUID.randomUUID() + "@example.com";
         String body = objectMapper.writeValueAsString(Map.of(
