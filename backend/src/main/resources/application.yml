@@ -64,8 +64,8 @@ security:
     attack-block-ms: ${RATE_LIMIT_ATTACK_BLOCK_MS:600000}
 app:
   email:
-    resend:
-      api-key: ${RESEND_API_KEY:}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
     from: ${EMAIL_FROM:}
   password-reset:
     frontend-url: ${PASSWORD_RESET_FRONTEND_URL:http://localhost:4200}
