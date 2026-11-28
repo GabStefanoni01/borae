@@ -87,8 +87,8 @@ public class PasswordResetService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Token inválido ou expirado."));
         user.updatePasswordHash(passwordEncoder.encode(request.newPassword()));
         token.markUsed(Instant.now());
-        tokens.deleteAllByUserId(user.getId());
-        tokens.save(token);
+        // Mantém o token atual (já gerenciado e marcado como usado) e remove apenas os demais.
+        tokens.deleteAllByUserIdAndIdNot(user.getId(), token.getId());
     }
 
     private static String sha256(String value) {
