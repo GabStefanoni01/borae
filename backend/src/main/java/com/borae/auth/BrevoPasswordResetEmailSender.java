@@ -3,6 +3,9 @@ package com.borae.auth;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientResponseException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
@@ -12,6 +15,7 @@ import java.util.Map;
 @Component
 @ConditionalOnProperty(name = "app.email.brevo.api-key")
 public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
+    private static final Logger log = LoggerFactory.getLogger(BrevoPasswordResetEmailSender.class);
     private final RestClient client;
     private final String apiKey;
     private final String from;
@@ -23,6 +27,8 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
         this.apiKey = apiKey;
         this.from = from;
         this.client = RestClient.builder().baseUrl("https://api.brevo.com/v3").build();
+        log.info("Brevo sender initialized: apiKeyPresent={}, senderAddressPresent={}",
+                !apiKey.isBlank(), !from.isBlank());
     }
 
     @Override
@@ -31,7 +37,9 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
             throw new IllegalStateException("Brevo não está configurado.");
         }
 
-        client.post()
+        log.info("Submitting password reset email to Brevo.");
+        try {
+            var response = client.post()
                 .uri("/smtp/email")
                 .contentType(MediaType.APPLICATION_JSON)
                 .header("api-key", apiKey)
@@ -45,6 +53,12 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
                 ))
                 .retrieve()
                 .toBodilessEntity();
+            log.info("Brevo accepted password reset email request: httpStatus={}", response.getStatusCode().value());
+        } catch (RestClientResponseException exception) {
+            log.error("Brevo rejected password reset email request: httpStatus={}",
+                    exception.getStatusCode().value());
+            throw exception;
+        }
     }
 
     private static String extractEmail(String from) {
