@@ -33,11 +33,13 @@ class PasswordResetControllerIntegrationTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired UserAccountRepository users;
     @Autowired PasswordEncoder passwordEncoder;
+    @Autowired PasswordResetTokenRepository resetTokens;
 
     @MockBean PasswordResetEmailSender emailSender;
 
     @BeforeEach
     void clean() {
+        resetTokens.deleteAll();
         users.deleteAll();
         reset(emailSender);
     }
