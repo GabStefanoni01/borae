@@ -493,7 +493,8 @@ public class RateLimitService {
         }
         if ("POST".equals(safeMethod) && (safePath.startsWith("/api/v1/auth/forgot-password")
                 || safePath.startsWith("/api/v1/auth/reset-password")
-                || safePath.startsWith("/api/v1/auth/password-recovery"))) {
+                || safePath.startsWith("/api/v1/auth/password-recovery")
+                || safePath.startsWith("/api/v1/auth/password-reset"))) {
             return new RateLimitRule(
                     "auth-password-recovery",
                     5,

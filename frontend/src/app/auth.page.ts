@@ -112,6 +112,9 @@ import { SLOW_REQUEST_MS, SLOW_SERVER_MESSAGE, warmUpApi } from './shared/api-wa
               @if (slow) {
                 <p class="slow" role="status"><bo-icon name="clock" [size]="16" /> <span>{{ slowMessage }}</span></p>
               }
+              @if (mode === 'login') {
+                <p class="forgot"><a routerLink="/recuperar-senha">Esqueceu sua senha?</a></p>
+              }
             </form>
             <p class="legal">Ao continuar, você concorda com os termos de uso e a política de privacidade do Boraê.</p>
           }
