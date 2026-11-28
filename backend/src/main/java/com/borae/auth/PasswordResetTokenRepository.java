@@ -13,6 +13,8 @@ import java.util.UUID;
 public interface PasswordResetTokenRepository extends JpaRepository<PasswordResetToken, UUID> {
     void deleteAllByUserId(UUID userId);
 
+    void deleteAllByUserIdAndIdNot(UUID userId, UUID id);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select t from PasswordResetToken t where t.tokenHash = :hash and t.usedAt is null and t.expiresAt > :now")
     Optional<PasswordResetToken> findValidForUpdate(@Param("hash") String hash, @Param("now") Instant now);
