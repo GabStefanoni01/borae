@@ -46,6 +46,7 @@ public class PasswordResetService {
         this.tokens = tokens;
         this.passwordEncoder = passwordEncoder;
         this.emailSender = emailSender.getIfAvailable();
+        log.info("Password reset email sender initialized: configured={}", this.emailSender != null);
         this.frontendUrl = frontendUrl.replaceAll("/+$", "");
     }
 
@@ -53,9 +54,15 @@ public class PasswordResetService {
     public String requestReset(String email) {
         String normalized = email.trim().toLowerCase(Locale.ROOT);
         var candidate = users.findByEmail(normalized);
-        if (candidate.isEmpty() || !candidate.get().isActive()) {
+        if (candidate.isEmpty()) {
+            log.info("Password reset request stopped: account was not found.");
             return GENERIC_MESSAGE;
         }
+        if (!candidate.get().isActive()) {
+            log.info("Password reset request stopped: account is inactive.");
+            return GENERIC_MESSAGE;
+        }
+        log.info("Password reset request reached an active account.");
         if (emailSender == null) {
             log.error("Password reset email was not sent: no email sender is configured.");
             return GENERIC_MESSAGE;
@@ -70,10 +77,12 @@ public class PasswordResetService {
         tokens.save(new PasswordResetToken(
                 user.getId(), sha256(rawToken), Instant.now().plus(30, ChronoUnit.MINUTES)
         ));
+        log.info("Password reset token persisted; attempting provider delivery.");
 
         String resetUrl = frontendUrl + "/redefinir-senha?token=" + rawToken;
         try {
             emailSender.sendPasswordReset(user.getEmail(), resetUrl);
+            log.info("Password reset provider call completed without an HTTP error.");
         } catch (RuntimeException exception) {
             // Registra a falha apenas no servidor, sem expor dados da conta ou do token.
             log.error("Password reset email delivery request failed through the configured provider.", exception);
