@@ -37,6 +37,7 @@ public class PasswordResetToken {
         this.expiresAt = expiresAt;
     }
 
+    public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public String getTokenHash() { return tokenHash; }
     public Instant getExpiresAt() { return expiresAt; }
