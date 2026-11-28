@@ -213,6 +213,45 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
+    void shouldReturnSamePublicErrorForUnknownEmailAndWrongPassword() throws Exception {
+        String registeredEmail = "known-" + UUID.randomUUID() + "@example.com";
+        registerAndGetToken("Pessoa Teste", registeredEmail);
+
+        String wrongPasswordBody = objectMapper.writeValueAsString(Map.of(
+                "email", registeredEmail,
+                "password", "senha-incorreta"
+        ));
+        String unknownEmailBody = objectMapper.writeValueAsString(Map.of(
+                "email", "unknown-" + UUID.randomUUID() + "@example.com",
+                "password", "senha-incorreta"
+        ));
+
+        var wrongPasswordResponse = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(wrongPasswordBody))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse();
+
+        var unknownEmailResponse = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(unknownEmailBody))
+                .andExpect(status().isUnauthorized())
+                .andReturn().getResponse();
+
+        var wrongPasswordJson = objectMapper.readTree(wrongPasswordResponse.getContentAsString());
+        var unknownEmailJson = objectMapper.readTree(unknownEmailResponse.getContentAsString());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                wrongPasswordJson.get("status"), unknownEmailJson.get("status")
+        );
+        org.junit.jupiter.api.Assertions.assertEquals(
+                wrongPasswordJson.get("error"), unknownEmailJson.get("error")
+        );
+        org.junit.jupiter.api.Assertions.assertEquals(
+                wrongPasswordJson.get("message"), unknownEmailJson.get("message")
+        );
+    }
+
+    @Test
     void shouldRequireJwtForProtectedEndpoints() throws Exception {
         mockMvc.perform(get("/api/v1/system/status"))
                 .andExpect(status().isUnauthorized());
