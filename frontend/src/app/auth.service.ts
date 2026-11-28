@@ -80,6 +80,14 @@ export class AuthService {
       .pipe(tap(response => this.saveSession(response)));
   }
 
+  requestPasswordReset(email: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(`${API_URL}/api/v1/auth/password-reset/request`, { email });
+  }
+
+  confirmPasswordReset(token: string, newPassword: string): Observable<void> {
+    return this.http.post<void>(`${API_URL}/api/v1/auth/password-reset/confirm`, { token, newPassword });
+  }
+
   getCurrentUser(): Observable<AuthUser> {
     return this.http.get<AuthUser>(`${API_URL}/api/v1/users/me`).pipe(
       tap(user => {
