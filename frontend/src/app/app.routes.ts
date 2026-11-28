@@ -16,6 +16,14 @@ export const routes: Routes = [
     loadComponent: () => import('./auth.page').then(m => m.AuthPage)
   },
   {
+    path: 'recuperar-senha',
+    loadComponent: () => import('./password-recovery.page').then(m => m.PasswordRecoveryPage)
+  },
+  {
+    path: 'redefinir-senha',
+    loadComponent: () => import('./password-recovery.page').then(m => m.PasswordRecoveryPage)
+  },
+  {
     path: 'login',
     redirectTo: 'auth'
   },
