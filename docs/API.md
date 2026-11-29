@@ -140,3 +140,8 @@ Fidelidade, Boraê Club, descoberta/marketplace, pedidos/PDV, pagamentos e admin
 ### Perfil do restaurante — atualização de localização
 
 O `PATCH /api/v1/restaurants/{restaurantId}` mantém o comportamento parcial: campos omitidos permanecem inalterados e strings vazias limpam campos textuais opcionais. Para remover coordenadas previamente salvas, envie `removeCoordinates: true`; a operação limpa latitude e longitude em conjunto. Esse indicador não pode ser combinado com novos valores de latitude/longitude. Sem o indicador, coordenadas omitidas continuam preservadas.
+
+
+### Mídia do restaurante — imagem de capa
+
+O endpoint `POST /api/v1/restaurants/{restaurantId}/media` aceita `type=COVER` para a imagem de capa. A capa é única por restaurante; um novo upload substitui a anterior. O limite é 10 MB, nos formatos JPEG, PNG e WebP. O tipo `LOGO` permanece único (5 MB) e `PHOTO` permanece em galeria (até 100 fotos).
