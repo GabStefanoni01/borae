@@ -73,6 +73,7 @@ class PublicRestaurantMenuServiceTest {
         assertEquals("Restaurante Teste", response.name());
         assertEquals("Rua das Flores, 123 - São Paulo/SP", response.address());
         assertNull(response.logoUrl());
+        assertNull(response.coverUrl());
         assertEquals(false, response.isOpen());
         assertEquals(1, response.menus().size());
         assertEquals(1, response.menus().get(0).categories().size());
@@ -105,6 +106,23 @@ class PublicRestaurantMenuServiceTest {
         assertEquals("https://ik.imagekit.io/demo/logo.webp", response.logoUrl());
         assertEquals("Rua das Flores, 123 - São Paulo/SP", response.address());
         assertEquals(false, response.isOpen());
+    }
+
+    @Test
+    void exposesRestaurantCoverInPublicMenu() {
+        when(restaurantRepository.findBySlugAndActiveTrueAndPublicationStatus(
+                "restaurante-teste", RestaurantPublicationStatus.PUBLISHED)).thenReturn(Optional.of(restaurant));
+        when(menuRepository.findAllByRestaurant_IdAndStatusOrderByDisplayOrderAscNameAsc(
+                restaurant.getId(), MenuStatus.PUBLISHED)).thenReturn(List.of());
+        RestaurantMedia cover = new RestaurantMedia(restaurant, RestaurantMediaType.COVER, "cover-file",
+                "https://ik.imagekit.io/demo/cover.webp", "image/webp", 4096L, 1600, 900);
+        when(mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.COVER))
+                .thenReturn(Optional.of(cover));
+
+        PublicRestaurantMenuResponse response = service.getBySlug("restaurante-teste");
+
+        assertEquals("https://ik.imagekit.io/demo/cover.webp", response.coverUrl());
+        verify(mediaRepository).findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.COVER);
     }
 
     @Test
