@@ -90,8 +90,8 @@ import { ThemeToggleComponent } from './shared/theme-toggle.component';
                   </button>
                 </div>
                 <div class="requirements" aria-live="polite">
-                  <span [class.met]="hasMinLength"><bo-icon [name]="hasMinLength ? 'check-circle' : 'circle'" [size]="14" /> Pelo menos 8 caracteres</span>
-                  <span [class.met]="hasValidByteLength"><bo-icon [name]="hasValidByteLength ? 'check-circle' : 'circle'" [size]="14" /> Até 72 bytes</span>
+                  <span [class.met]="hasMinLength"><bo-icon [name]="hasMinLength ? 'check-circle' : 'info'" [size]="14" /> Pelo menos 8 caracteres</span>
+                  <span [class.met]="hasValidByteLength"><bo-icon [name]="hasValidByteLength ? 'check-circle' : 'info'" [size]="14" /> Até 72 bytes</span>
                 </div>
               </div>
 
