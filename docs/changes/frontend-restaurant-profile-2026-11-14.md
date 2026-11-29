@@ -92,3 +92,11 @@ No modo demonstração (desktop 1366px e celular 375px, temas claro e escuro):
 - Upload único por restaurante, substituição segura da capa anterior e limite de 10 MB.
 - Migração Flyway incremental adiciona a constraint e índice único parcial.
 - Painel de mídia permite enviar, pré-visualizar, substituir e remover a capa.
+
+
+## Evolução — histórico persistente de alterações
+
+- Criada a tabela `restaurant_audit_event` com índice por restaurante/data.
+- Registradas alterações de perfil por nomes de campos, publicação/despublicação, grade semanal, upload/substituição e exclusão de logo, capa e fotos.
+- Não são armazenados valores antigos/novos, endereço, telefone, conteúdo de arquivos, tokens ou credenciais.
+- Endpoint autenticado `GET /api/v1/restaurants/{restaurantId}/audit`, limitado aos 100 eventos mais recentes e acessível somente a OWNER/MANAGER.
