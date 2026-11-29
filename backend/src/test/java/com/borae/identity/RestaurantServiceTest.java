@@ -34,6 +34,9 @@ class RestaurantServiceTest {
     @Mock
     private RestaurantBusinessHoursRepository businessHoursRepository;
 
+    @Mock
+    private RestaurantAuditService auditService;
+
     @InjectMocks
     private RestaurantService restaurantService;
 
@@ -58,6 +61,8 @@ class RestaurantServiceTest {
         assertEquals("Boraê", response.name());
         assertEquals("borae-12345678", response.slug());
         assertEquals(RestaurantPublicationStatus.DRAFT, response.publicationStatus());
+        verify(auditService).record(restaurantId, owner, "RESTAURANT_UNPUBLISHED",
+                "Perfil do restaurante despublicado.", null);
     }
 
     @Test
@@ -82,6 +87,8 @@ class RestaurantServiceTest {
         assertEquals(new BigDecimal("-23.5505200"), response.latitude());
         assertEquals(new BigDecimal("-46.6333080"), response.longitude());
         assertEquals("Brasileira", response.category());
+        verify(auditService).record(restaurantId, owner, "PROFILE_UPDATED",
+                "Campos alterados: name, slug, description, phone, instagram, website, address, latitude, longitude, category", null);
     }
 
     @Test
@@ -164,6 +171,8 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
         RestaurantProfileResponse response = restaurantService.publish(restaurantId, owner);
         assertEquals(RestaurantPublicationStatus.PUBLISHED, response.publicationStatus());
+        verify(auditService).record(restaurantId, owner, "RESTAURANT_PUBLISHED",
+                "Perfil do restaurante publicado.", null);
     }
 
     @Test
@@ -249,6 +258,8 @@ class RestaurantServiceTest {
         assertEquals(LocalTime.of(14, 0), response.get(0).intervals().get(1).opensAt());
         verify(businessHoursRepository).deleteAllByRestaurant_Id(restaurantId);
         verify(businessHoursRepository).saveAll(anyList());
+        verify(auditService).record(restaurantId, owner, "BUSINESS_HOURS_UPDATED",
+                "Grade semanal atualizada: 2 dia(s) configurado(s).", null);
     }
 
     @Test
