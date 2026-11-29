@@ -279,6 +279,65 @@ class RestaurantServiceTest {
         verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
     }
 
+    @Test
+    void staffCannotReplaceBusinessHours() {
+        grantRole(RestaurantRole.STAFF);
+        ReplaceBusinessHoursRequest schedule = new ReplaceBusinessHoursRequest(List.of(
+                new BusinessHoursDayRequest(DayOfWeek.MONDAY, List.of(
+                        new BusinessHoursIntervalRequest(LocalTime.of(9, 0), LocalTime.of(18, 0))
+                ))
+        ));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.replaceBusinessHours(restaurantId, schedule, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
+        verify(businessHoursRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void userWithoutMembershipCannotReplaceAnotherRestaurantsBusinessHours() {
+        ReplaceBusinessHoursRequest schedule = new ReplaceBusinessHoursRequest(List.of(
+                new BusinessHoursDayRequest(DayOfWeek.TUESDAY, List.of(
+                        new BusinessHoursIntervalRequest(LocalTime.of(10, 0), LocalTime.of(17, 0))
+                ))
+        ));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.replaceBusinessHours(restaurantId, schedule, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
+        verify(businessHoursRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void staffCannotUnpublishRestaurantProfile() {
+        grantRole(RestaurantRole.STAFF);
+        restaurant.publish();
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.unpublish(restaurantId, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        assertEquals(RestaurantPublicationStatus.PUBLISHED, restaurant.getPublicationStatus());
+    }
+
+    @Test
+    void userWithoutMembershipCannotUpdateAnotherRestaurantsProfile() {
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.updateProfile(
+                        restaurantId,
+                        request("Nome indevido", null, null, null, null, null, null, null, null, null, null),
+                        owner
+                ));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(restaurantRepository, never()).save(restaurant);
+    }
+
     private UpdateRestaurantProfileRequest request(
             String name, String description, String slug, String phone, String whatsapp,
             String instagram, String website, String address, String latitude, String longitude, String category
