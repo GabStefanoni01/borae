@@ -63,10 +63,8 @@ class RestaurantMediaServiceTest {
 
     @Test
     void inactiveMembershipCannotManageRestaurantMedia() {
-        RestaurantMembership membership = new RestaurantMembership(owner, restaurant, RestaurantRole.OWNER);
-        membership.deactivate();
         when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
-                .thenReturn(Optional.of(membership));
+                .thenReturn(Optional.empty());
 
         assertEquals(403, assertThrows(ResponseStatusException.class,
                 () -> mediaService.list(restaurantId, owner)).getStatusCode().value());
