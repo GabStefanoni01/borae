@@ -66,7 +66,8 @@ public class RestaurantMediaService {
                     "Imagens de produtos devem ser enviadas pelo endpoint específico do produto.");
         }
 
-        long maxBytes = type == RestaurantMediaType.LOGO ? LOGO_MAX_BYTES : PHOTO_MAX_BYTES;
+        long maxBytes = type == RestaurantMediaType.LOGO ? LOGO_MAX_BYTES
+                : type == RestaurantMediaType.COVER ? COVER_MAX_BYTES : PHOTO_MAX_BYTES;
         if (file.getSize() > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
                     type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : type == RestaurantMediaType.COVER ? "A capa pode ter no máximo 10 MB." : "Cada foto pode ter no máximo 10 MB.");
