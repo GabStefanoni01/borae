@@ -17,7 +17,10 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -197,6 +200,24 @@ class RestaurantMediaServiceTest {
 
         verify(storage).delete("orphan-file");
         verify(auditService, never()).record(any(), any(), any(), any(), any());
+    }
+
+
+    @Test
+    void retriesRemoteCleanupOnceWhenProviderTemporarilyFails() {
+        grantRole(RestaurantRole.MANAGER);
+        UUID mediaId = UUID.randomUUID();
+        RestaurantMedia media = new RestaurantMedia(restaurant, RestaurantMediaType.PHOTO,
+                "temporary-delete-file", "https://cdn.example/photo.webp", "image/webp", 3, 640, 480);
+        when(mediaRepository.findByIdAndRestaurant_Id(mediaId, restaurantId)).thenReturn(Optional.of(media));
+        doThrow(new IllegalStateException("Falha transitória no ImageKit"))
+                .doNothing().when(storage).delete("temporary-delete-file");
+
+        mediaService.delete(restaurantId, mediaId, owner);
+
+        verify(mediaRepository).delete(media);
+        verify(storage, times(2)).delete("temporary-delete-file");
+        verify(auditService).record(restaurantId, owner, "PHOTO_DELETED", "Foto removida da galeria.", mediaId);
     }
 
     private void grantRole(RestaurantRole role) {
