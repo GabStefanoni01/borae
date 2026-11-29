@@ -9,6 +9,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -17,6 +19,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -217,6 +220,58 @@ class RestaurantMediaServiceTest {
         verify(mediaRepository).delete(media);
         verify(storage, times(2)).delete("temporary-delete-file");
         verify(auditService).record(restaurantId, owner, "PHOTO_DELETED", "Foto removida da galeria.", mediaId);
+    }
+
+
+    @Test
+    void rollbackAfterSuccessfulUploadSchedulesRemoteAssetCleanup() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", original);
+        when(imageProcessor.process(original, "logo.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
+        when(storage.upload(any(), any(), any(), any()))
+                .thenReturn(new RestaurantObjectStorage.StoredObject("rollback-file", "https://cdn.example/rollback.webp"));
+        when(mediaRepository.save(any(RestaurantMedia.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner);
+            var synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            assertEquals(1, synchronizations.size());
+            synchronizations.forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        verify(storage).delete("rollback-file");
+    }
+
+    @Test
+    void failedCoverReplacementCleansNewAssetAndPreservesPreviousRemoteAsset() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "cover.png", "image/png", original);
+        when(imageProcessor.process(original, "cover.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 1600, 900));
+        when(storage.upload(any(), any(), any(), any()))
+                .thenReturn(new RestaurantObjectStorage.StoredObject("new-cover-file", "https://cdn.example/new-cover.webp"));
+        RestaurantMedia previous = new RestaurantMedia(restaurant, RestaurantMediaType.COVER,
+                "previous-cover-file", "https://cdn.example/previous-cover.webp", "image/webp", 3, 1600, 900);
+        when(mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.COVER))
+                .thenReturn(Optional.of(previous));
+        doThrow(new IllegalStateException("Falha ao persistir substituição")).when(mediaRepository).flush();
+
+        assertThrows(IllegalStateException.class,
+                () -> mediaService.upload(restaurantId, RestaurantMediaType.COVER, file, owner));
+
+        verify(mediaRepository).delete(previous);
+        verify(storage).delete("new-cover-file");
+        verify(storage, never()).delete("previous-cover-file");
+        verify(mediaRepository, never()).save(any(RestaurantMedia.class));
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
     }
 
     private void grantRole(RestaurantRole role) {
