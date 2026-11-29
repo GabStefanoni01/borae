@@ -61,8 +61,6 @@ class RestaurantServiceTest {
         assertEquals("Boraê", response.name());
         assertEquals("borae-12345678", response.slug());
         assertEquals(RestaurantPublicationStatus.DRAFT, response.publicationStatus());
-        verify(auditService).record(restaurantId, owner, "RESTAURANT_UNPUBLISHED",
-                "Perfil do restaurante despublicado.", null);
     }
 
     @Test
@@ -215,6 +213,8 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
         RestaurantProfileResponse response = restaurantService.unpublish(restaurantId, owner);
         assertEquals(RestaurantPublicationStatus.DRAFT, response.publicationStatus());
+        verify(auditService).record(restaurantId, owner, "RESTAURANT_UNPUBLISHED",
+                "Perfil do restaurante despublicado.", null);
     }
 
     @Test
