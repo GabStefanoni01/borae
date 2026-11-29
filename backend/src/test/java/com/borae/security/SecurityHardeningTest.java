@@ -18,6 +18,7 @@ import com.borae.identity.Restaurant;
 import com.borae.identity.RestaurantImageProcessor;
 import com.borae.identity.RestaurantMediaRepository;
 import com.borae.identity.RestaurantMediaService;
+import com.borae.identity.RestaurantAuditService;
 import com.borae.identity.RestaurantMediaType;
 import com.borae.identity.RestaurantMembership;
 import com.borae.identity.RestaurantMembershipRepository;
