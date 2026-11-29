@@ -47,7 +47,7 @@ import { PageHeaderComponent, RoleBadgeComponent, StateComponent } from '../ui/u
           <a routerLink="/app/restaurante" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" #t1="routerLinkActive" [attr.aria-current]="t1.isActive ? 'page' : null"><bo-icon name="store" [size]="16" /> Perfil</a>
           <a routerLink="/app/restaurante/horarios" routerLinkActive="active" #t2="routerLinkActive" [attr.aria-current]="t2.isActive ? 'page' : null"><bo-icon name="clock" [size]="16" /> Horários</a>
           <a routerLink="/app/restaurante/imagens" routerLinkActive="active" #t3="routerLinkActive" [attr.aria-current]="t3.isActive ? 'page' : null"><bo-icon name="image" [size]="16" /> Imagens</a>
-          <a routerLink="/app/restaurante/historico" routerLinkActive="active" #t4="routerLinkActive" [attr.aria-current]="t4.isActive ? 'page' : null"><bo-icon name="history" [size]="16" /> Histórico</a>
+          <a routerLink="/app/restaurante/historico" routerLinkActive="active" #t4="routerLinkActive" [attr.aria-current]="t4.isActive ? 'page' : null"><bo-icon name="clock" [size]="16" /> Histórico</a>
         </nav>
 
         <router-outlet />
