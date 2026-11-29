@@ -19,6 +19,7 @@ public class RestaurantMediaService {
 
     private static final Logger log = LoggerFactory.getLogger(RestaurantMediaService.class);
     private static final long LOGO_MAX_BYTES = 5L * 1024 * 1024;
+    private static final long COVER_MAX_BYTES = 10L * 1024 * 1024;
     private static final long PHOTO_MAX_BYTES = 10L * 1024 * 1024;
     private static final long MAX_PHOTOS = 100L;
 
@@ -45,7 +46,7 @@ public class RestaurantMediaService {
         requireManagerAccess(restaurantId, actor);
         return mediaRepository.findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(
                         restaurantId,
-                        List.of(RestaurantMediaType.LOGO, RestaurantMediaType.PHOTO)
+                        List.of(RestaurantMediaType.LOGO, RestaurantMediaType.COVER, RestaurantMediaType.PHOTO)
                 )
                 .stream().map(RestaurantMediaResponse::from).toList();
     }
@@ -65,7 +66,7 @@ public class RestaurantMediaService {
         long maxBytes = type == RestaurantMediaType.LOGO ? LOGO_MAX_BYTES : PHOTO_MAX_BYTES;
         if (file.getSize() > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : "Cada foto pode ter no máximo 10 MB.");
+                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : type == RestaurantMediaType.COVER ? "A capa pode ter no máximo 10 MB." : "Cada foto pode ter no máximo 10 MB.");
         }
         if (type == RestaurantMediaType.PHOTO &&
                 mediaRepository.countByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.PHOTO) >= MAX_PHOTOS) {
@@ -89,8 +90,8 @@ public class RestaurantMediaService {
                 .filter(Restaurant::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurante não encontrado."));
 
-        RestaurantMedia previousLogo = type == RestaurantMediaType.LOGO
-                ? mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.LOGO).orElse(null)
+        RestaurantMedia previousSingleImage = type == RestaurantMediaType.LOGO || type == RestaurantMediaType.COVER
+                ? mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurantId, type).orElse(null)
                 : null;
 
         String folder = "/restaurants/" + restaurantId + "/" + type.name().toLowerCase();
@@ -100,15 +101,15 @@ public class RestaurantMediaService {
 
         RestaurantMedia saved;
         try {
-            if (previousLogo != null) {
-                mediaRepository.delete(previousLogo);
+            if (previousSingleImage != null) {
+                mediaRepository.delete(previousSingleImage);
                 mediaRepository.flush();
             }
             saved = mediaRepository.save(new RestaurantMedia(restaurant, type, uploaded.fileId(), uploaded.publicUrl(),
                     processed.contentType(), processed.bytes().length, processed.width(), processed.height()));
             deleteUploadedAssetIfTransactionRollsBack(uploaded.fileId());
-            if (previousLogo != null) {
-                deleteFromStorageAfterCommit(previousLogo.getProviderFileId());
+            if (previousSingleImage != null) {
+                deleteFromStorageAfterCommit(previousSingleImage.getProviderFileId());
             }
         } catch (RuntimeException exception) {
             try {
