@@ -77,8 +77,14 @@ public class RestaurantService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Este endereço público já está em uso.");
         }
 
-        BigDecimal latitude = request.latitude() == null ? restaurant.getLatitude() : request.latitude();
-        BigDecimal longitude = request.longitude() == null ? restaurant.getLongitude() : request.longitude();
+        if (request.removeCoordinates() && (request.latitude() != null || request.longitude() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Não envie novas coordenadas junto com a solicitação de remoção.");
+        }
+        BigDecimal latitude = request.removeCoordinates() ? null
+                : request.latitude() == null ? restaurant.getLatitude() : request.latitude();
+        BigDecimal longitude = request.removeCoordinates() ? null
+                : request.longitude() == null ? restaurant.getLongitude() : request.longitude();
         if ((latitude == null) != (longitude == null)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
