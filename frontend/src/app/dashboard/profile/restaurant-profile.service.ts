@@ -54,7 +54,7 @@ export type DayOfWeek = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDA
 export interface BusinessInterval { opensAt: string; closesAt: string; }
 export interface BusinessDay { dayOfWeek: DayOfWeek; intervals: BusinessInterval[]; }
 
-export type MediaType = 'LOGO' | 'PHOTO';
+export type MediaType = 'LOGO' | 'COVER' | 'PHOTO';
 
 export interface RestaurantMedia {
   id: string;
@@ -71,6 +71,7 @@ export interface RestaurantMedia {
 /** Limites documentados pela API de mídia (validados de novo no servidor). */
 export const MEDIA_LIMITS = {
   LOGO: 5 * 1024 * 1024,
+  COVER: 10 * 1024 * 1024,
   PHOTO: 10 * 1024 * 1024,
   maxPhotos: 100,
   types: ['image/jpeg', 'image/png', 'image/webp'],
