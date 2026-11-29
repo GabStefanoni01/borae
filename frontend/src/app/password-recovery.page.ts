@@ -39,12 +39,38 @@ import { ThemeToggleComponent } from './shared/theme-toggle.component';
             <bo-brand-logo tone="auto" [size]="30" />
           </a>
 
-          @if (success) {
+          @if (requestMode && requestSent) {
+            <div class="state-icon success-icon"><bo-icon name="mail" [size]="25" /></div>
+            <p class="eyebrow">Confira seu e-mail</p>
+            <h2>Seus próximos passos estão a caminho.</h2>
+            <p class="copy">Se existir uma conta associada a esse endereço, enviaremos as instruções para redefinir sua senha. Confira também a caixa de spam.</p>
+            <a class="btn btn-primary full action-link" routerLink="/auth">Voltar para entrar</a>
+          } @else if (success) {
             <div class="state-icon success-icon"><bo-icon name="check" [size]="26" [strokeWidth]="2.5" /></div>
             <p class="eyebrow">Tudo certo</p>
             <h2>Senha atualizada!</h2>
             <p class="copy">Sua senha foi redefinida com sucesso. Agora você já pode entrar na sua conta com a nova senha.</p>
             <a class="btn btn-primary full action-link" routerLink="/auth">Ir para o login <bo-icon name="arrow-right" [size]="18" /></a>
+          } @else if (requestMode) {
+            <p class="eyebrow">Vamos resolver isso</p>
+            <h2>Esqueceu sua senha?</h2>
+            <p class="copy">Informe o e-mail usado na sua conta. Enviaremos um link para você criar uma nova senha.</p>
+            <form (ngSubmit)="request()" #requestForm="ngForm" novalidate>
+              <div>
+                <label for="email">E-mail da sua conta</label>
+                <div class="field">
+                  <bo-icon name="mail" [size]="18" />
+                  <input id="email" name="email" type="email" [(ngModel)]="email" placeholder="voce@email.com" autocomplete="email" maxlength="255" required email>
+                </div>
+              </div>
+              @if (error) {
+                <div class="error" role="alert"><bo-icon name="alert" [size]="18" /> <span>{{ error }}</span></div>
+              }
+              <button class="btn btn-primary full" type="submit" [disabled]="loading || !requestForm.valid" [attr.aria-busy]="loading">
+                @if (loading) { <bo-icon name="loader" [size]="18" [spin]="true" /> Enviando... }
+                @else { Enviar link de recuperação <bo-icon name="arrow-right" [size]="18" /> }
+              </button>
+            </form>
           } @else if (token) {
             <p class="eyebrow">Quase lá</p>
             <h2>Crie uma nova senha.</h2>
@@ -108,7 +134,7 @@ import { ThemeToggleComponent } from './shared/theme-toggle.component';
             <a class="btn btn-primary full action-link" routerLink="/recuperar-senha">Solicitar novo link <bo-icon name="arrow-right" [size]="18" /></a>
           }
 
-          @if (!success) {
+          @if (!success && !requestSent) {
             <a routerLink="/auth" class="back-to-login"><bo-icon name="arrow-left" [size]="16" /> Voltar para entrar</a>
           }
         </div>
@@ -121,6 +147,7 @@ export class PasswordRecoveryPage {
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   readonly token = this.route.snapshot.queryParamMap.get('token') ?? '';
+  readonly requestMode = this.route.snapshot.routeConfig?.path === 'recuperar-senha';
 
   email = '';
   newPassword = '';
@@ -129,6 +156,7 @@ export class PasswordRecoveryPage {
   showConfirmPassword = false;
   loading = false;
   success = false;
+  requestSent = false;
   message = '';
   error = '';
 
@@ -161,6 +189,7 @@ export class PasswordRecoveryPage {
     this.auth.requestPasswordReset(this.email.trim()).subscribe({
       next: response => {
         this.message = response.message;
+        this.requestSent = true;
         this.loading = false;
       },
       error: () => {
