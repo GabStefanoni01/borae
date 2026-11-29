@@ -5,11 +5,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -52,6 +52,17 @@ class RestaurantAuditServiceTest {
     }
 
     @Test
+    void managerCanReadRestaurantAuditHistory() {
+        RestaurantMembership membership = new RestaurantMembership(actor, restaurant, RestaurantRole.MANAGER);
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), restaurant.getId()))
+                .thenReturn(Optional.of(membership));
+        when(repository.findTop100ByRestaurantIdOrderByCreatedAtDesc(restaurant.getId())).thenReturn(List.of());
+
+        assertEquals(List.of(), service.list(restaurant.getId(), actor));
+        verify(repository).findTop100ByRestaurantIdOrderByCreatedAtDesc(restaurant.getId());
+    }
+
+    @Test
     void staffCannotReadRestaurantAuditHistory() {
         RestaurantMembership membership = new RestaurantMembership(actor, restaurant, RestaurantRole.STAFF);
         when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), restaurant.getId()))
@@ -73,6 +84,41 @@ class RestaurantAuditServiceTest {
                 () -> service.list(restaurant.getId(), actor));
 
         assertEquals(403, exception.getStatusCode().value());
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void inactiveMembershipCannotReadRestaurantAuditHistory() {
+        RestaurantMembership membership = new RestaurantMembership(actor, restaurant, RestaurantRole.OWNER);
+        membership.deactivate();
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), restaurant.getId()))
+                .thenReturn(Optional.empty());
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> service.list(restaurant.getId(), actor)).getStatusCode().value());
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void inactiveRestaurantCannotExposeAuditHistory() {
+        RestaurantMembership membership = new RestaurantMembership(actor, restaurant, RestaurantRole.OWNER);
+        ReflectionTestUtils.setField(restaurant, "active", false);
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), restaurant.getId()))
+                .thenReturn(Optional.of(membership));
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> service.list(restaurant.getId(), actor)).getStatusCode().value());
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void queryingAnotherRestaurantNeverReadsTheActorsOwnRestaurantEvents() {
+        Restaurant otherRestaurant = new Restaurant("Outro", "outro-12345678", "Outro restaurante");
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), otherRestaurant.getId()))
+                .thenReturn(Optional.empty());
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> service.list(otherRestaurant.getId(), actor)).getStatusCode().value());
         verifyNoInteractions(repository);
     }
 
