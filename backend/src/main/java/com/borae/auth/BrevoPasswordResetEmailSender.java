@@ -60,7 +60,7 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
     }
 
     private static String buildHtmlContent(String resetUrl) {
-        String safeUrl = resetUrl.replace("&", "&amp;").replace("\\"", "&quot;")
+        String safeUrl = resetUrl.replace("&", "&amp;").replace("\"", "&quot;")
                 .replace("<", "&lt;").replace(">", "&gt;");
         return """
                 <!doctype html>
