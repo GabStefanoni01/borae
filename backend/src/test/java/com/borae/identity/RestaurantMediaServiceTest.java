@@ -100,7 +100,7 @@ class RestaurantMediaServiceTest {
         RestaurantMediaResponse response = mediaService.upload(
                 restaurantId, RestaurantMediaType.LOGO, file, owner);
 
-        assertEquals("https://cdn.example/logo.webp", response.publicUrl());
+        assertEquals("https://cdn.example/logo.webp", response.url());
         verify(mediaRepository).save(any(RestaurantMedia.class));
         verify(storage).upload(any(), any(), any(), any());
     }
