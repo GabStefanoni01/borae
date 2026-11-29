@@ -89,8 +89,6 @@ class RestaurantAuditServiceTest {
 
     @Test
     void inactiveMembershipCannotReadRestaurantAuditHistory() {
-        RestaurantMembership membership = new RestaurantMembership(actor, restaurant, RestaurantRole.OWNER);
-        membership.deactivate();
         when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(actor.getId(), restaurant.getId()))
                 .thenReturn(Optional.empty());
 
