@@ -93,14 +93,14 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
                             </tr>
                             <tr>
                               <td align="left" style="padding:22px 40px 12px;">
-                                <a href="%s" target="_blank" style="display:inline-block;padding:16px 25px;border-radius:12px;background:#f36b21;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;">Criar nova senha&nbsp; &rarr;</a>
+                                <a href="{{RESET_URL}}" target="_blank" style="display:inline-block;padding:16px 25px;border-radius:12px;background:#f36b21;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;">Criar nova senha&nbsp; &rarr;</a>
                               </td>
                             </tr>
                             <tr>
                               <td style="padding:18px 40px 34px;">
                                 <p style="margin:0 0 10px;color:#77736d;font-size:12px;line-height:1.6;">O link é válido por <strong style="color:#393632;">30 minutos</strong> e só pode ser usado uma vez.</p>
                                 <p style="margin:0 0 8px;color:#77736d;font-size:12px;line-height:1.6;">Se o botão não funcionar, copie e cole este endereço no navegador:</p>
-                                <p style="margin:0;word-break:break-all;color:#c65b1d;font-size:12px;line-height:1.6;"><a href="%s" target="_blank" style="color:#c65b1d;">%s</a></p>
+                                <p style="margin:0;word-break:break-all;color:#c65b1d;font-size:12px;line-height:1.6;"><a href="{{RESET_URL}}" target="_blank" style="color:#c65b1d;">{{RESET_URL}}</a></p>
                               </td>
                             </tr>
                             <tr>
@@ -116,7 +116,7 @@ public class BrevoPasswordResetEmailSender implements PasswordResetEmailSender {
                     </table>
                   </body>
                 </html>
-                """.formatted(safeUrl, safeUrl, safeUrl);
+                """.replace("{{RESET_URL}}", safeUrl);
     }
 
     private static String extractEmail(String from) {
