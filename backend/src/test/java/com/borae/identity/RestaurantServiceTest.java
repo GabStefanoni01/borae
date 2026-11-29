@@ -6,6 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -366,6 +367,29 @@ class RestaurantServiceTest {
 
         assertEquals(403, exception.getStatusCode().value());
         verify(restaurantRepository, never()).save(restaurant);
+    }
+
+
+    @Test
+    void inactiveMembershipCannotReadRestaurantProfile() {
+        RestaurantMembership membership = new RestaurantMembership(owner, restaurant, RestaurantRole.OWNER);
+        membership.deactivate();
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
+                .thenReturn(Optional.empty());
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> restaurantService.getProfile(restaurantId, owner)).getStatusCode().value());
+        verify(restaurantRepository, never()).findById(restaurantId);
+    }
+
+    @Test
+    void inactiveRestaurantCannotBeReadEvenWithPreviouslyActiveMembership() {
+        grantRole(RestaurantRole.OWNER);
+        ReflectionTestUtils.setField(restaurant, "active", false);
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> restaurantService.getProfile(restaurantId, owner)).getStatusCode().value());
+        verify(restaurantRepository, never()).findById(restaurantId);
     }
 
     private UpdateRestaurantProfileRequest request(
