@@ -82,6 +82,16 @@ public class RestaurantController {
         return restaurantService.unpublish(restaurantId, currentUser(authentication));
     }
 
+    @GetMapping("/{restaurantId}/audit")
+    @Operation(summary = "Consultar histórico de alterações do restaurante",
+            description = "Retorna até 100 eventos recentes para OWNER e MANAGER, sem valores de campos pessoais.")
+    public List<RestaurantAuditEventResponse> getAudit(
+            @PathVariable UUID restaurantId,
+            Authentication authentication
+    ) {
+        return restaurantService.getAudit(restaurantId, currentUser(authentication));
+    }
+
     @GetMapping("/{restaurantId}/business-hours")
     @Operation(
             summary = "Consultar horários de funcionamento",
