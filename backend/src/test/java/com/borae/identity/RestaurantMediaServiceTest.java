@@ -1,0 +1,113 @@
+package com.borae.identity;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class RestaurantMediaServiceTest {
+
+    @Mock private RestaurantRepository restaurantRepository;
+    @Mock private RestaurantMembershipRepository membershipRepository;
+    @Mock private RestaurantMediaRepository mediaRepository;
+    @Mock private RestaurantObjectStorage storage;
+    @Mock private RestaurantImageProcessor imageProcessor;
+
+    @InjectMocks private RestaurantMediaService mediaService;
+
+    private UserAccount owner;
+    private Restaurant restaurant;
+    private UUID restaurantId;
+
+    @BeforeEach
+    void setUp() {
+        owner = new UserAccount("Owner", "owner@example.com", "hash");
+        restaurant = new Restaurant("Boraê", "borae-12345678", "Descrição");
+        restaurantId = restaurant.getId();
+    }
+
+    @Test
+    void userWithoutMembershipCannotListRestaurantMedia() {
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> mediaService.list(restaurantId, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(mediaRepository, never()).findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(
+                any(), any());
+    }
+
+    @Test
+    void staffCannotUploadRestaurantMedia() {
+        grantRole(RestaurantRole.STAFF);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "logo.png", "image/png", new byte[16]);
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(storage, never()).upload(any(), any(), any(), any());
+        verify(mediaRepository, never()).save(any());
+    }
+
+    @Test
+    void memberCannotDeleteMediaThroughAnotherRestaurantsScope() {
+        grantRole(RestaurantRole.OWNER);
+        UUID foreignMediaId = UUID.randomUUID();
+        when(mediaRepository.findByIdAndRestaurant_Id(foreignMediaId, restaurantId))
+                .thenReturn(Optional.empty());
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> mediaService.delete(restaurantId, foreignMediaId, owner));
+
+        assertEquals(404, exception.getStatusCode().value());
+        verify(mediaRepository, never()).delete(any(RestaurantMedia.class));
+        verify(storage, never()).delete(any());
+    }
+
+    @Test
+    void managerCanUploadRestaurantLogo() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", original);
+        when(imageProcessor.process(original, "logo.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(
+                        new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
+        when(storage.upload(any(), any(), any(), any()))
+                .thenReturn(new RestaurantObjectStorage.StoredObject("file-123", "https://cdn.example/logo.webp"));
+        when(mediaRepository.save(any(RestaurantMedia.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        RestaurantMediaResponse response = mediaService.upload(
+                restaurantId, RestaurantMediaType.LOGO, file, owner);
+
+        assertEquals("https://cdn.example/logo.webp", response.publicUrl());
+        verify(mediaRepository).save(any(RestaurantMedia.class));
+        verify(storage).upload(any(), any(), any(), any());
+    }
+
+    private void grantRole(RestaurantRole role) {
+        RestaurantMembership membership = new RestaurantMembership(owner, restaurant, role);
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
+                .thenReturn(Optional.of(membership));
+    }
+}
