@@ -84,3 +84,11 @@ No modo demonstração (desktop 1366px e celular 375px, temas claro e escuro):
 - Horários que passam da meia-noite precisam ser divididos entre dois dias (a API exige fechamento posterior à abertura no mesmo dia).
 - Publicação do perfil (Rascunho → Publicado) aguarda endpoint.
 - Validar ponta a ponta após o merge do backend e o deploy no Render.
+
+
+## Evolução — imagem de capa (D-01)
+
+- Implementado o tipo de mídia `COVER`, independente de logo e fotos da galeria.
+- Upload único por restaurante, substituição segura da capa anterior e limite de 10 MB.
+- Migração Flyway incremental adiciona a constraint e índice único parcial.
+- Painel de mídia permite enviar, pré-visualizar, substituir e remover a capa.
