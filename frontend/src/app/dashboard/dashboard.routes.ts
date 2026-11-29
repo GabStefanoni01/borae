@@ -32,7 +32,8 @@ export const DASHBOARD_ROUTES: Routes = [
         children: [
           { path: '', title: TITLE('Meu restaurante'), loadComponent: () => import('./profile/profile-form.page').then(m => m.ProfileFormPage) },
           { path: 'horarios', title: TITLE('Horários'), loadComponent: () => import('./profile/business-hours.page').then(m => m.BusinessHoursPage) },
-          { path: 'imagens', title: TITLE('Imagens'), loadComponent: () => import('./profile/media.page').then(m => m.MediaPage) }
+          { path: 'imagens', title: TITLE('Imagens'), loadComponent: () => import('./profile/media.page').then(m => m.MediaPage) },
+          { path: 'historico', title: TITLE('Histórico'), loadComponent: () => import('./profile/audit.page').then(m => m.AuditPage) }
         ]
       },
       {
