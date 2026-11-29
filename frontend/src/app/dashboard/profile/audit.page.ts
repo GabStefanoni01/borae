@@ -17,11 +17,11 @@ import { RestaurantAuditEvent, RestaurantProfileService, profileErrorMessage } f
         <button type="button" class="d-btn d-btn-secondary" (click)="load()">Tentar novamente</button>
       </bo-state>
     } @else if (!events().length) {
-      <bo-state kind="empty" icon="history" [compact]="true" title="Nenhuma alteração registrada" text="As próximas alterações de perfil, horários, publicação e imagens aparecerão aqui." />
+      <bo-state kind="empty" icon="clock" [compact]="true" title="Nenhuma alteração registrada" text="As próximas alterações de perfil, horários, publicação e imagens aparecerão aqui." />
     } @else {
       <section class="d-card">
         <div class="d-card-head">
-          <span class="d-card-icon"><bo-icon name="history" [size]="18" /></span>
+          <span class="d-card-icon"><bo-icon name="clock" [size]="18" /></span>
           <h2>Histórico de alterações</h2>
           <span class="audit-count">Últimos {{ events().length }} eventos</span>
         </div>
@@ -98,7 +98,7 @@ export class AuditPage {
     return labels[type] ?? 'Alteração no restaurante';
   }
 
-  protected iconFor(type: string): string {
+  protected iconFor(type: string): 'globe' | 'clock' | 'image' | 'store' {
     if (type.includes('PUBLISHED')) return 'globe';
     if (type.includes('HOURS')) return 'clock';
     if (type.includes('LOGO') || type.includes('COVER') || type.includes('PHOTO')) return 'image';
