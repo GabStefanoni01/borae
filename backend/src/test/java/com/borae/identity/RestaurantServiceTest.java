@@ -316,8 +316,6 @@ class RestaurantServiceTest {
     void staffCannotUnpublishRestaurantProfile() {
         grantRole(RestaurantRole.STAFF);
         restaurant.publish();
-        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
-
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
                 () -> restaurantService.unpublish(restaurantId, owner));
 
