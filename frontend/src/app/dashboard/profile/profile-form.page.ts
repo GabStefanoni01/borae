@@ -80,7 +80,7 @@ const TEXT_FIELDS = ['description', 'category', 'phone', 'whatsapp', 'instagram'
             </div>
             <div class="d-form-row pf-coords">
               <div class="d-field"><label for="pf-lat">Latitude</label><input id="pf-lat" name="latitude" type="number" step="0.0000001" min="-90" max="90" class="d-input" [(ngModel)]="form.latitude" (ngModelChange)="touchCoordinates()" placeholder="-23.5505200"></div>
-              <div class="d-field"><label for="pf-lng">Longitude</label><input id="pf-lng" name="longitude" type="number" step="0.0000001" min="-180" max="180" class="d-input" [(ngModel)]="form.longitude" (ngModelChange)="touch()" placeholder="-46.6333090"></div>
+              <div class="d-field"><label for="pf-lng">Longitude</label><input id="pf-lng" name="longitude" type="number" step="0.0000001" min="-180" max="180" class="d-input" [(ngModel)]="form.longitude" (ngModelChange)="touchCoordinates()" placeholder="-46.6333090"></div>
               <div class="pf-coord-actions">
                 <button type="button" class="d-btn d-btn-secondary" (click)="useMyLocation()" [disabled]="locating()">
                   <bo-icon [name]="locating() ? 'loader' : 'map-pin'" [size]="16" [spin]="locating()" /> Usar minha localização
@@ -88,8 +88,15 @@ const TEXT_FIELDS = ['description', 'category', 'phone', 'whatsapp', 'instagram'
                 @if (mapUrl(); as url) { <a class="d-link" [href]="url" target="_blank" rel="noopener">Ver no mapa <bo-icon name="arrow-up-right" [size]="14" /></a> }
               </div>
             </div>
+            @if (store.profile()?.latitude != null) {
+              <div class="pf-coord-actions">
+                <button type="button" class="d-btn d-btn-ghost d-btn-sm" (click)="removeSavedCoordinates()" [disabled]="saving() || form.removeCoordinates">
+                  <bo-icon name="map-pin" [size]="14" /> {{ form.removeCoordinates ? 'Localização será removida ao salvar' : 'Remover localização salva' }}
+                </button>
+              </div>
+            }
             @if (coordsError(); as msg) { <span class="pf-field-error" role="alert"><bo-icon name="alert" [size]="14" /> {{ msg }}</span> }
-            <p class="d-note"><bo-icon name="info" [size]="14" /> Latitude e longitude são informadas juntas. Nesta versão da API, coordenadas salvas podem ser alteradas, mas não removidas.</p>
+            <p class="d-note"><bo-icon name="info" [size]="14" /> Latitude e longitude são informadas juntas. Para limpar uma localização salva, use a ação de remoção e salve o perfil.</p>
           </div>
         </section>
 
@@ -203,6 +210,7 @@ export class ProfileFormPage {
       position => {
         this.form.latitude = position.coords.latitude.toFixed(7);
         this.form.longitude = position.coords.longitude.toFixed(7);
+        this.form.removeCoordinates = false;
         this.locating.set(false);
         this.touch();
       },
