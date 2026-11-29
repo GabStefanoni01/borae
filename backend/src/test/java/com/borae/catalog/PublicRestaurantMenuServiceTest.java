@@ -116,6 +116,8 @@ class PublicRestaurantMenuServiceTest {
                 restaurant.getId(), MenuStatus.PUBLISHED)).thenReturn(List.of());
         RestaurantMedia cover = new RestaurantMedia(restaurant, RestaurantMediaType.COVER, "cover-file",
                 "https://ik.imagekit.io/demo/cover.webp", "image/webp", 4096L, 1600, 900);
+        when(mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.LOGO))
+                .thenReturn(Optional.empty());
         when(mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.COVER))
                 .thenReturn(Optional.of(cover));
 
