@@ -80,7 +80,7 @@ No modo demonstração (desktop 1366px e celular 375px, temas claro e escuro):
 **Não testado:** integração real com o backend publicado (a branch `feat/restaurant-profile-api` ainda não está em `main`/Render) e upload real no ImageKit.
 
 ## 11. Limitações e pendências
-- A API não permite **remover** coordenadas já salvas (no `PATCH`, latitude/longitude ausentes mantêm os valores). A interface avisa e bloqueia essa tentativa. Sugestão ao backend: aceitar um indicador explícito de remoção.
+- Resolvido nesta evolução: o `PATCH` aceita `removeCoordinates: true` para remover latitude e longitude em conjunto; o painel oferece a ação explícita e preserva a semântica de campos omitidos.
 - Horários que passam da meia-noite precisam ser divididos entre dois dias (a API exige fechamento posterior à abertura no mesmo dia).
 - Publicação do perfil (Rascunho → Publicado) aguarda endpoint.
 - Validar ponta a ponta após o merge do backend e o deploy no Render.
