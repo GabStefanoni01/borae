@@ -56,6 +56,15 @@ export interface BusinessDay { dayOfWeek: DayOfWeek; intervals: BusinessInterval
 
 export type MediaType = 'LOGO' | 'COVER' | 'PHOTO';
 
+export interface RestaurantAuditEvent {
+  id: string;
+  actorUserId: string;
+  eventType: string;
+  summary: string;
+  subjectId: string | null;
+  createdAt: string;
+}
+
 export interface RestaurantMedia {
   id: string;
   type: MediaType;
@@ -106,6 +115,10 @@ export class RestaurantProfileService {
   /** Substitui a grade semanal inteira; dias omitidos ficam fechados. */
   replaceBusinessHours(restaurantId: string, days: BusinessDay[]): Observable<BusinessDay[]> {
     return this.http.put<BusinessDay[]>(`${this.base(restaurantId)}/business-hours`, { days });
+  }
+
+  getAudit(restaurantId: string): Observable<RestaurantAuditEvent[]> {
+    return this.http.get<RestaurantAuditEvent[]>(`${this.base(restaurantId)}/audit`);
   }
 
   listMedia(restaurantId: string): Observable<RestaurantMedia[]> {
