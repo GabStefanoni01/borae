@@ -31,7 +31,7 @@ export interface RestaurantProfile {
 
 /**
  * PATCH /restaurants/{id}: campo omitido = mantém o valor; string vazia = limpa o campo.
- * Latitude/longitude omitidas mantêm os valores atuais (a API ainda não permite removê-las).
+ * Latitude/longitude omitidas mantêm os valores atuais; removeCoordinates=true limpa ambas explicitamente.
  */
 export interface UpdateRestaurantProfile {
   name?: string;
@@ -45,6 +45,8 @@ export interface UpdateRestaurantProfile {
   latitude?: number;
   longitude?: number;
   category?: string;
+  /** Remove latitude e longitude já salvas; não pode ser combinado com novas coordenadas. */
+  removeCoordinates?: boolean;
 }
 
 export type DayOfWeek = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
