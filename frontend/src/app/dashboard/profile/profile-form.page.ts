@@ -10,7 +10,7 @@ import { RestaurantProfile, RestaurantProfileService, UpdateRestaurantProfile, p
 interface ProfileForm {
   name: string; slug: string; description: string; category: string;
   phone: string; whatsapp: string; instagram: string; website: string;
-  address: string; latitude: string; longitude: string;
+  address: string; latitude: string; longitude: string; removeCoordinates: boolean;
 }
 
 const TEXT_FIELDS = ['description', 'category', 'phone', 'whatsapp', 'instagram', 'website', 'address'] as const;
@@ -79,7 +79,7 @@ const TEXT_FIELDS = ['description', 'category', 'phone', 'whatsapp', 'instagram'
               <span class="d-hint"><span></span><span>{{ form.address.length }}/500</span></span>
             </div>
             <div class="d-form-row pf-coords">
-              <div class="d-field"><label for="pf-lat">Latitude</label><input id="pf-lat" name="latitude" type="number" step="0.0000001" min="-90" max="90" class="d-input" [(ngModel)]="form.latitude" (ngModelChange)="touch()" placeholder="-23.5505200"></div>
+              <div class="d-field"><label for="pf-lat">Latitude</label><input id="pf-lat" name="latitude" type="number" step="0.0000001" min="-90" max="90" class="d-input" [(ngModel)]="form.latitude" (ngModelChange)="touchCoordinates()" placeholder="-23.5505200"></div>
               <div class="d-field"><label for="pf-lng">Longitude</label><input id="pf-lng" name="longitude" type="number" step="0.0000001" min="-180" max="180" class="d-input" [(ngModel)]="form.longitude" (ngModelChange)="touch()" placeholder="-46.6333090"></div>
               <div class="pf-coord-actions">
                 <button type="button" class="d-btn d-btn-secondary" (click)="useMyLocation()" [disabled]="locating()">
@@ -148,7 +148,7 @@ export class ProfileFormPage {
     const lng = this.form.longitude?.toString().trim() ?? '';
     if (!!lat !== !!lng) return 'Informe latitude e longitude juntas.';
     const p = this.store.profile();
-    if (!lat && !lng && p?.latitude != null) return 'A API ainda não permite remover coordenadas já salvas. Informe novos valores ou descarte a alteração.';
+    if (!lat && !lng && p?.latitude != null && !this.form.removeCoordinates) return 'Use “Remover localização salva” para limpar as coordenadas existentes.';
     if (lat && (Number(lat) < -90 || Number(lat) > 90)) return 'A latitude deve estar entre -90 e 90.';
     if (lng && (Number(lng) < -180 || Number(lng) > 180)) return 'A longitude deve estar entre -180 e 180.';
     return '';
@@ -172,6 +172,18 @@ export class ProfileFormPage {
   protected touch(): void {
     this.feedback.set(null);
     this.version.update(v => v + 1);
+  }
+
+  protected touchCoordinates(): void {
+    this.form.removeCoordinates = false;
+    this.touch();
+  }
+
+  protected removeSavedCoordinates(): void {
+    this.form.latitude = '';
+    this.form.longitude = '';
+    this.form.removeCoordinates = true;
+    this.touch();
   }
 
   protected reset(): void {
@@ -210,7 +222,9 @@ export class ProfileFormPage {
     const changes: UpdateRestaurantProfile = { name: this.form.name.trim(), slug: this.form.slug.trim() };
     // Campos de texto sempre enviados: string vazia limpa o campo na API.
     for (const key of TEXT_FIELDS) changes[key] = this.form[key].trim();
-    if (this.form.latitude?.toString().trim() && this.form.longitude?.toString().trim()) {
+    if (this.form.removeCoordinates) {
+      changes.removeCoordinates = true;
+    } else if (this.form.latitude?.toString().trim() && this.form.longitude?.toString().trim()) {
       changes.latitude = Number(this.form.latitude);
       changes.longitude = Number(this.form.longitude);
     }
@@ -245,13 +259,14 @@ export class ProfileFormPage {
       website: profile.website ?? '',
       address: profile.address ?? '',
       latitude: profile.latitude != null ? String(profile.latitude) : '',
-      longitude: profile.longitude != null ? String(profile.longitude) : ''
+      longitude: profile.longitude != null ? String(profile.longitude) : '',
+      removeCoordinates: false
     };
     this.original = JSON.stringify(this.form);
     this.version.update(v => v + 1);
   }
 
   private emptyForm(): ProfileForm {
-    return { name: '', slug: '', description: '', category: '', phone: '', whatsapp: '', instagram: '', website: '', address: '', latitude: '', longitude: '' };
+    return { name: '', slug: '', description: '', category: '', phone: '', whatsapp: '', instagram: '', website: '', address: '', latitude: '', longitude: '', removeCoordinates: false };
   }
 }
