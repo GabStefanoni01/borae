@@ -105,6 +105,29 @@ class RestaurantMediaServiceTest {
         verify(storage).upload(any(), any(), any(), any());
     }
 
+    @Test
+    void managerCanUploadRestaurantCoverAndReplacesPreviousCover() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "cover.png", "image/png", original);
+        when(imageProcessor.process(original, "cover.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(
+                        new byte[]{1, 2, 3}, "image/webp", "webp", 1600, 900));
+        when(storage.upload(any(), any(), any(), any()))
+                .thenReturn(new RestaurantObjectStorage.StoredObject("cover-file", "https://cdn.example/cover.webp"));
+        when(mediaRepository.save(any(RestaurantMedia.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        RestaurantMediaResponse response = mediaService.upload(
+                restaurantId, RestaurantMediaType.COVER, file, owner);
+
+        assertEquals(RestaurantMediaType.COVER, response.type());
+        assertEquals("https://cdn.example/cover.webp", response.url());
+        verify(mediaRepository).findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.COVER);
+        verify(mediaRepository).save(any(RestaurantMedia.class));
+    }
+
     private void grantRole(RestaurantRole role) {
         RestaurantMembership membership = new RestaurantMembership(owner, restaurant, role);
         when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
