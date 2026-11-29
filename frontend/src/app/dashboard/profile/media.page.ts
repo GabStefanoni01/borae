@@ -57,6 +57,27 @@ interface UploadItem { id: number; name: string; type: MediaType; progress: numb
           </div>
         </section>
 
+        <!-- Capa -->
+        <section class="d-card">
+          <div class="d-card-head"><span class="d-card-icon"><bo-icon name="image" [size]="18" /></span><h2>Imagem de capa</h2></div>
+          @if (cover(); as image) {
+            <img [src]="image.url" alt="Capa do restaurante" class="md-cover-preview" loading="lazy">
+            <p class="md-meta">{{ image.width }}×{{ image.height }} px · {{ size(image.sizeBytes) }}</p>
+          } @else {
+            <div class="md-cover-empty"><bo-icon name="image" [size]="24" /><span>Sem imagem de capa</span></div>
+          }
+          <p class="md-meta">Imagem horizontal para representar o restaurante na página pública. JPEG, PNG ou WebP · até 10 MB. Uma nova capa substitui a anterior.</p>
+          <div class="md-actions">
+            <label class="d-btn d-btn-secondary d-btn-sm md-file" [class.disabled]="busyCover()">
+              <input type="file" accept="image/jpeg,image/png,image/webp" (change)="pick($event, 'COVER')" [disabled]="busyCover()">
+              <bo-icon name="image" [size]="14" /> {{ cover() ? 'Trocar capa' : 'Enviar capa' }}
+            </label>
+            @if (cover(); as image) {
+              <button type="button" class="d-btn d-btn-ghost d-btn-sm md-remove" (click)="pendingDelete.set(image)"><bo-icon name="trash" [size]="14" /> Remover</button>
+            }
+          </div>
+        </section>
+
         <!-- Fotos -->
         <section class="d-card">
           <div class="d-card-head">
@@ -110,7 +131,7 @@ interface UploadItem { id: number; name: string; type: MediaType; progress: numb
     }
 
     <bo-confirm-dialog [open]="!!pendingDelete()" [danger]="true" [busy]="deleting()"
-      [title]="pendingDelete()?.type === 'LOGO' ? 'Remover a logo?' : 'Excluir esta foto?'"
+      [title]="pendingDelete()?.type === 'LOGO' ? 'Remover a logo?' : pendingDelete()?.type === 'COVER' ? 'Remover a capa?' : 'Excluir esta foto?'"
       message="A imagem será removida do restaurante e do armazenamento. Esta ação não pode ser desfeita."
       confirmLabel="Excluir" (confirmed)="confirmDelete()" (cancelled)="pendingDelete.set(null)" />
   `,
@@ -118,6 +139,8 @@ interface UploadItem { id: number; name: string; type: MediaType; progress: numb
     .md-alert{margin-bottom:16px}
     .md-grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
     .md-logo{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+    .md-cover-preview{display:block;width:100%;max-height:220px;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--d-border);border-radius:12px;background:var(--d-head)}
+    .md-cover-empty{display:grid;place-items:center;gap:6px;min-height:120px;border:1px dashed var(--d-border);border-radius:12px;color:var(--d-faint);background:var(--d-head);font-size:12px}
     .md-logo-img,.md-logo-empty{width:112px;height:112px;border-radius:16px;border:1px solid var(--d-border);background:var(--d-head);object-fit:contain}
     .md-logo-empty{display:grid;place-items:center;align-content:center;gap:6px;color:var(--d-faint);font-size:12px;border-style:dashed}
     .md-logo-info{flex:1;min-width:180px;display:grid;gap:6px}
@@ -155,11 +178,13 @@ export class MediaPage {
 
   protected readonly media = signal<RestaurantMedia[]>([]);
   protected readonly logo = computed(() => this.media().find(m => m.type === 'LOGO') ?? null);
+  protected readonly cover = computed(() => this.media().find(m => m.type === 'COVER') ?? null);
   protected readonly photos = computed(() => this.media().filter(m => m.type === 'PHOTO'));
   protected readonly loading = signal(false);
   protected readonly loadError = signal('');
   protected readonly uploads = signal<UploadItem[]>([]);
   protected readonly busyLogo = computed(() => this.uploads().some(u => u.type === 'LOGO' && !u.error));
+  protected readonly busyCover = computed(() => this.uploads().some(u => u.type === 'COVER' && !u.error));
   protected readonly pendingDelete = signal<RestaurantMedia | null>(null);
   protected readonly deleting = signal(false);
   protected readonly feedback = signal<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -191,7 +216,7 @@ export class MediaPage {
     input.value = '';
     this.feedback.set(null);
     const room = this.limits.maxPhotos - this.photos().length;
-    const selected = type === 'LOGO' ? files.slice(0, 1) : files.slice(0, Math.max(0, room));
+    const selected = type === 'LOGO' || type === 'COVER' ? files.slice(0, 1) : files.slice(0, Math.max(0, room));
     if (type === 'PHOTO' && files.length > selected.length) {
       this.feedback.set({ type: 'error', text: `Limite de ${this.limits.maxPhotos} fotos: ${files.length - selected.length} arquivo(s) não foram enviados.` });
     }
@@ -211,10 +236,10 @@ export class MediaPage {
           this.patch(item.id, { progress: Math.min(99, Math.round((event.loaded / event.total) * 100)) });
         } else if (event.type === HttpEventType.Response && event.body) {
           const saved = event.body;
-          // Uma logo por restaurante: a nova substitui a anterior.
-          this.media.update(list => [saved, ...list.filter(m => !(saved.type === 'LOGO' && m.type === 'LOGO'))]);
+          // Logo e capa são únicas por restaurante; fotos permanecem em galeria.
+          this.media.update(list => [saved, ...list.filter(m => !((saved.type === 'LOGO' || saved.type === 'COVER') && m.type === saved.type))]);
           this.uploads.update(list => list.filter(u => u.id !== item.id));
-          this.feedback.set({ type: 'success', text: saved.type === 'LOGO' ? 'Logo atualizada.' : 'Foto adicionada.' });
+          this.feedback.set({ type: 'success', text: saved.type === 'LOGO' ? 'Logo atualizada.' : saved.type === 'COVER' ? 'Capa atualizada.' : 'Foto adicionada.' });
         }
       },
       error: error => this.patch(item.id, { error: profileErrorMessage(error, 'media-upload') })
@@ -228,7 +253,7 @@ export class MediaPage {
       return 'Formato não aceito. Use JPEG, PNG ou WebP.';
     }
     if (file.size > this.limits[type]) {
-      return type === 'LOGO' ? 'A logo pode ter no máximo 5 MB.' : 'Cada foto pode ter no máximo 10 MB.';
+      return type === 'LOGO' ? 'A logo pode ter no máximo 5 MB.' : type === 'COVER' ? 'A capa pode ter no máximo 10 MB.' : 'Cada foto pode ter no máximo 10 MB.';
     }
     return '';
   }
@@ -247,7 +272,7 @@ export class MediaPage {
         this.media.update(list => list.filter(m => m.id !== target.id));
         this.deleting.set(false);
         this.pendingDelete.set(null);
-        this.feedback.set({ type: 'success', text: target.type === 'LOGO' ? 'Logo removida.' : 'Foto excluída.' });
+        this.feedback.set({ type: 'success', text: target.type === 'LOGO' ? 'Logo removida.' : target.type === 'COVER' ? 'Capa removida.' : 'Foto excluída.' });
       },
       error: error => {
         this.deleting.set(false);
