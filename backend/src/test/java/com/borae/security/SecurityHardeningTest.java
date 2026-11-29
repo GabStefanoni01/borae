@@ -446,7 +446,7 @@ class SecurityHardeningTest {
         RestaurantMediaRepository mediaRepo = mock(RestaurantMediaRepository.class);
         RestaurantObjectStorage storage = mock(RestaurantObjectStorage.class);
         RestaurantMediaService mediaService = new RestaurantMediaService(
-                restaurantRepo, membershipRepo, mediaRepo, storage, imageProcessor);
+                restaurantRepo, membershipRepo, mediaRepo, storage, imageProcessor, mock(RestaurantAuditService.class));
 
         UserAccount owner = new UserAccount("Owner", "owner@example.com", "hash");
         Restaurant restaurant = new Restaurant("Restaurante", "rest-123", null);
