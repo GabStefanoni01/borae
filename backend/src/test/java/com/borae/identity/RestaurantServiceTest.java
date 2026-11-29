@@ -372,8 +372,6 @@ class RestaurantServiceTest {
 
     @Test
     void inactiveMembershipCannotReadRestaurantProfile() {
-        RestaurantMembership membership = new RestaurantMembership(owner, restaurant, RestaurantRole.OWNER);
-        membership.deactivate();
         when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
                 .thenReturn(Optional.empty());
 
