@@ -123,6 +123,27 @@ class RestaurantServiceTest {
     }
 
     @Test
+    void ownerCanRemovePreviouslySavedCoordinatesExplicitly() {
+        grantRole(RestaurantRole.OWNER);
+        restaurant.updateProfile(
+                restaurant.getName(), restaurant.getSlug(), restaurant.getDescription(),
+                null, null, null, null, "Rua Central, 100", new BigDecimal("-23.5"),
+                new BigDecimal("-46.6"), "Brasileira"
+        );
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        RestaurantProfileResponse response = restaurantService.updateProfile(
+                restaurantId,
+                new UpdateRestaurantProfileRequest(null, null, null, null, null, null, null, null,
+                        null, null, null, true),
+                owner
+        );
+
+        assertEquals(null, response.latitude());
+        assertEquals(null, response.longitude());
+    }
+
+    @Test
     void coordinatesMustBeProvidedAsAPair() {
         grantRole(RestaurantRole.OWNER);
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
@@ -344,7 +365,7 @@ class RestaurantServiceTest {
                 name, description, slug, phone, whatsapp, instagram, website, address,
                 latitude == null ? null : new BigDecimal(latitude.trim()),
                 longitude == null ? null : new BigDecimal(longitude.trim()),
-                category
+                category, false
         );
     }
 
