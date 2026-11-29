@@ -6,7 +6,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
@@ -51,15 +53,35 @@ class RestaurantMediaServiceTest {
                 () -> mediaService.list(restaurantId, owner));
 
         assertEquals(403, exception.getStatusCode().value());
-        verify(mediaRepository, never()).findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(
-                any(), any());
+        verify(mediaRepository, never()).findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(any(), any());
+    }
+
+    @Test
+    void inactiveMembershipCannotManageRestaurantMedia() {
+        RestaurantMembership membership = new RestaurantMembership(owner, restaurant, RestaurantRole.OWNER);
+        membership.deactivate();
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
+                .thenReturn(Optional.of(membership));
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> mediaService.list(restaurantId, owner)).getStatusCode().value());
+        verify(mediaRepository, never()).findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(any(), any());
+    }
+
+    @Test
+    void inactiveRestaurantCannotBeUsedToManageMedia() {
+        grantRole(RestaurantRole.OWNER);
+        ReflectionTestUtils.setField(restaurant, "active", false);
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> mediaService.list(restaurantId, owner)).getStatusCode().value());
+        verify(mediaRepository, never()).findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(any(), any());
     }
 
     @Test
     void staffCannotUploadRestaurantMedia() {
         grantRole(RestaurantRole.STAFF);
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "logo.png", "image/png", new byte[16]);
+        MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", new byte[16]);
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
                 () -> mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner));
@@ -73,8 +95,7 @@ class RestaurantMediaServiceTest {
     void memberCannotDeleteMediaThroughAnotherRestaurantsScope() {
         grantRole(RestaurantRole.OWNER);
         UUID foreignMediaId = UUID.randomUUID();
-        when(mediaRepository.findByIdAndRestaurant_Id(foreignMediaId, restaurantId))
-                .thenReturn(Optional.empty());
+        when(mediaRepository.findByIdAndRestaurant_Id(foreignMediaId, restaurantId)).thenReturn(Optional.empty());
 
         ResponseStatusException exception = assertThrows(ResponseStatusException.class,
                 () -> mediaService.delete(restaurantId, foreignMediaId, owner));
@@ -91,15 +112,12 @@ class RestaurantMediaServiceTest {
         byte[] original = new byte[16];
         MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", original);
         when(imageProcessor.process(original, "logo.png", "image/png"))
-                .thenReturn(new RestaurantImageProcessor.ProcessedImage(
-                        new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
         when(storage.upload(any(), any(), any(), any()))
                 .thenReturn(new RestaurantObjectStorage.StoredObject("file-123", "https://cdn.example/logo.webp"));
-        when(mediaRepository.save(any(RestaurantMedia.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(mediaRepository.save(any(RestaurantMedia.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        RestaurantMediaResponse response = mediaService.upload(
-                restaurantId, RestaurantMediaType.LOGO, file, owner);
+        RestaurantMediaResponse response = mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner);
 
         assertEquals("https://cdn.example/logo.webp", response.url());
         verify(mediaRepository).save(any(RestaurantMedia.class));
@@ -108,27 +126,77 @@ class RestaurantMediaServiceTest {
     }
 
     @Test
-    void managerCanUploadRestaurantCoverAndReplacesPreviousCover() {
+    void managerCanUploadRestaurantCover() {
         grantRole(RestaurantRole.MANAGER);
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
         byte[] original = new byte[16];
         MockMultipartFile file = new MockMultipartFile("file", "cover.png", "image/png", original);
         when(imageProcessor.process(original, "cover.png", "image/png"))
-                .thenReturn(new RestaurantImageProcessor.ProcessedImage(
-                        new byte[]{1, 2, 3}, "image/webp", "webp", 1600, 900));
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 1600, 900));
         when(storage.upload(any(), any(), any(), any()))
                 .thenReturn(new RestaurantObjectStorage.StoredObject("cover-file", "https://cdn.example/cover.webp"));
-        when(mediaRepository.save(any(RestaurantMedia.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(mediaRepository.save(any(RestaurantMedia.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        RestaurantMediaResponse response = mediaService.upload(
-                restaurantId, RestaurantMediaType.COVER, file, owner);
+        RestaurantMediaResponse response = mediaService.upload(restaurantId, RestaurantMediaType.COVER, file, owner);
 
         assertEquals(RestaurantMediaType.COVER, response.type());
         assertEquals("https://cdn.example/cover.webp", response.url());
         verify(mediaRepository).findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.COVER);
         verify(mediaRepository).save(any(RestaurantMedia.class));
         verify(auditService).record(restaurantId, owner, "COVER_UPLOADED", "Imagem de capa enviada.", response.id());
+    }
+
+    @Test
+    void imageProcessingFailureDoesNotContactRemoteStorage() {
+        grantRole(RestaurantRole.MANAGER);
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "invalid.png", "image/png", original);
+        when(imageProcessor.process(original, "invalid.png", "image/png"))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_REQUEST, "Imagem inválida."));
+
+        assertThrows(ResponseStatusException.class,
+                () -> mediaService.upload(restaurantId, RestaurantMediaType.PHOTO, file, owner));
+
+        verify(storage, never()).upload(any(), any(), any(), any());
+        verify(mediaRepository, never()).save(any());
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void remoteUploadFailureDoesNotPersistMediaOrAudit() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", original);
+        when(imageProcessor.process(original, "logo.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
+        when(storage.upload(any(), any(), any(), any())).thenThrow(new IllegalStateException("ImageKit indisponível"));
+
+        assertThrows(IllegalStateException.class,
+                () -> mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner));
+
+        verify(mediaRepository, never()).save(any());
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
+        verify(storage, never()).delete(any());
+    }
+
+    @Test
+    void persistenceFailureImmediatelyCleansUpNewRemoteAsset() {
+        grantRole(RestaurantRole.MANAGER);
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+        byte[] original = new byte[16];
+        MockMultipartFile file = new MockMultipartFile("file", "logo.png", "image/png", original);
+        when(imageProcessor.process(original, "logo.png", "image/png"))
+                .thenReturn(new RestaurantImageProcessor.ProcessedImage(new byte[]{1, 2, 3}, "image/webp", "webp", 640, 480));
+        when(storage.upload(any(), any(), any(), any()))
+                .thenReturn(new RestaurantObjectStorage.StoredObject("orphan-file", "https://cdn.example/orphan.webp"));
+        when(mediaRepository.save(any(RestaurantMedia.class))).thenThrow(new IllegalStateException("Falha no banco"));
+
+        assertThrows(IllegalStateException.class,
+                () -> mediaService.upload(restaurantId, RestaurantMediaType.LOGO, file, owner));
+
+        verify(storage).delete("orphan-file");
+        verify(auditService, never()).record(any(), any(), any(), any(), any());
     }
 
     private void grantRole(RestaurantRole role) {
