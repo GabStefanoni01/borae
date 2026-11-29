@@ -28,17 +28,20 @@ public class RestaurantMediaService {
     private final RestaurantMediaRepository mediaRepository;
     private final RestaurantObjectStorage storage;
     private final RestaurantImageProcessor imageProcessor;
+    private final RestaurantAuditService auditService;
 
     public RestaurantMediaService(RestaurantRepository restaurantRepository,
                                   RestaurantMembershipRepository membershipRepository,
                                   RestaurantMediaRepository mediaRepository,
                                   RestaurantObjectStorage storage,
-                                  RestaurantImageProcessor imageProcessor) {
+                                  RestaurantImageProcessor imageProcessor,
+                                  RestaurantAuditService auditService) {
         this.restaurantRepository = restaurantRepository;
         this.membershipRepository = membershipRepository;
         this.mediaRepository = mediaRepository;
         this.storage = storage;
         this.imageProcessor = imageProcessor;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -121,6 +124,12 @@ public class RestaurantMediaService {
             }
             throw exception;
         }
+        String eventType = type.name() + "_UPLOADED";
+        String summary = type == RestaurantMediaType.LOGO ? "Logo do restaurante enviada."
+                : type == RestaurantMediaType.COVER ? "Imagem de capa enviada."
+                : "Foto adicionada à galeria.";
+        if (previousSingleImage != null) summary = summary.replace(" enviada.", " substituída.");
+        auditService.record(restaurantId, actor, eventType, summary, saved.getId());
         return RestaurantMediaResponse.from(saved);
     }
 
@@ -135,6 +144,10 @@ public class RestaurantMediaService {
         }
         mediaRepository.delete(media);
         deleteFromStorageAfterCommit(media.getProviderFileId());
+        auditService.record(restaurantId, actor, media.getMediaType().name() + "_DELETED",
+                media.getMediaType() == RestaurantMediaType.LOGO ? "Logo removida."
+                        : media.getMediaType() == RestaurantMediaType.COVER ? "Imagem de capa removida."
+                        : "Foto removida da galeria.", mediaId);
     }
 
     private void deleteUploadedAssetIfTransactionRollsBack(String fileId) {
