@@ -84,7 +84,7 @@ public class RestaurantMediaService {
         }
         if (original.length > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : "Cada foto pode ter no máximo 10 MB.");
+                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : type == RestaurantMediaType.COVER ? "A capa pode ter no máximo 10 MB." : "Cada foto pode ter no máximo 10 MB.");
         }
         RestaurantImageProcessor.ProcessedImage processed =
                 imageProcessor.process(original, file.getOriginalFilename(), file.getContentType());
