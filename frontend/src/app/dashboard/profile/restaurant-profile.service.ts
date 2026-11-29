@@ -179,7 +179,7 @@ export function profileErrorMessage(error: unknown, context: 'profile' | 'hours'
       if (status === 400) return 'A grade não foi aceita. Confira se cada dia aberto tem horários completos, se o fechamento é depois da abertura e se os intervalos não se sobrepõem.';
       break;
     case 'media-upload':
-      if (status === 413) return 'Arquivo grande demais. A logo pode ter até 5 MB e cada foto até 10 MB.';
+      if (status === 413) return 'Arquivo grande demais. A logo pode ter até 5 MB; a capa e cada foto, até 10 MB.';
       if (status === 409) return 'O restaurante já atingiu o limite de 100 fotos.';
       if (status === 400) return 'Não foi possível processar a imagem. Envie um arquivo JPEG, PNG ou WebP válido.';
       break;
