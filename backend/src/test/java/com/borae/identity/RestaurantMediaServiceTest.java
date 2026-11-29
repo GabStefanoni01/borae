@@ -27,6 +27,7 @@ class RestaurantMediaServiceTest {
     @Mock private RestaurantMediaRepository mediaRepository;
     @Mock private RestaurantObjectStorage storage;
     @Mock private RestaurantImageProcessor imageProcessor;
+    @Mock private RestaurantAuditService auditService;
 
     @InjectMocks private RestaurantMediaService mediaService;
 
@@ -103,6 +104,7 @@ class RestaurantMediaServiceTest {
         assertEquals("https://cdn.example/logo.webp", response.url());
         verify(mediaRepository).save(any(RestaurantMedia.class));
         verify(storage).upload(any(), any(), any(), any());
+        verify(auditService).record(restaurantId, owner, "LOGO_UPLOADED", "Logo do restaurante enviada.", response.id());
     }
 
     @Test
@@ -126,6 +128,7 @@ class RestaurantMediaServiceTest {
         assertEquals("https://cdn.example/cover.webp", response.url());
         verify(mediaRepository).findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.COVER);
         verify(mediaRepository).save(any(RestaurantMedia.class));
+        verify(auditService).record(restaurantId, owner, "COVER_UPLOADED", "Imagem de capa enviada.", response.id());
     }
 
     private void grantRole(RestaurantRole role) {
