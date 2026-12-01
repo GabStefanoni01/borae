@@ -135,3 +135,18 @@ Os detalhes completos de DTOs, validações, status HTTP e exemplos devem ser co
 
 ## 9. Funcionalidades ainda não disponíveis na API
 Fidelidade, Boraê Club, descoberta/marketplace, pedidos/PDV, pagamentos e administração global ainda não estão disponíveis.
+
+
+### Perfil do restaurante — atualização de localização
+
+O `PATCH /api/v1/restaurants/{restaurantId}` mantém o comportamento parcial: campos omitidos permanecem inalterados e strings vazias limpam campos textuais opcionais. Para remover coordenadas previamente salvas, envie `removeCoordinates: true`; a operação limpa latitude e longitude em conjunto. Esse indicador não pode ser combinado com novos valores de latitude/longitude. Sem o indicador, coordenadas omitidas continuam preservadas.
+
+
+### Mídia do restaurante — imagem de capa
+
+O endpoint `POST /api/v1/restaurants/{restaurantId}/media` aceita `type=COVER` para a imagem de capa. A capa é única por restaurante; um novo upload substitui a anterior. O limite é 10 MB, nos formatos JPEG, PNG e WebP. O tipo `LOGO` permanece único (5 MB) e `PHOTO` permanece em galeria (até 100 fotos).
+
+
+### Histórico de alterações do restaurante
+
+`GET /api/v1/restaurants/{restaurantId}/audit` retorna até 100 eventos recentes para OWNER e MANAGER. O histórico registra atualização de campos do perfil (somente nomes dos campos alterados, nunca os valores), publicação/despublicação, alteração da grade semanal e operações de logo, capa e galeria. Cada evento identifica o ator, tipo, resumo, entidade relacionada quando aplicável e timestamp. STAFF e usuários sem vínculo ativo não podem consultar.

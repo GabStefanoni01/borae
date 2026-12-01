@@ -80,7 +80,23 @@ No modo demonstração (desktop 1366px e celular 375px, temas claro e escuro):
 **Não testado:** integração real com o backend publicado (a branch `feat/restaurant-profile-api` ainda não está em `main`/Render) e upload real no ImageKit.
 
 ## 11. Limitações e pendências
-- A API não permite **remover** coordenadas já salvas (no `PATCH`, latitude/longitude ausentes mantêm os valores). A interface avisa e bloqueia essa tentativa. Sugestão ao backend: aceitar um indicador explícito de remoção.
+- Resolvido nesta evolução: o `PATCH` aceita `removeCoordinates: true` para remover latitude e longitude em conjunto; o painel oferece a ação explícita e preserva a semântica de campos omitidos.
 - Horários que passam da meia-noite precisam ser divididos entre dois dias (a API exige fechamento posterior à abertura no mesmo dia).
 - Publicação do perfil (Rascunho → Publicado) aguarda endpoint.
 - Validar ponta a ponta após o merge do backend e o deploy no Render.
+
+
+## Evolução — imagem de capa (D-01)
+
+- Implementado o tipo de mídia `COVER`, independente de logo e fotos da galeria.
+- Upload único por restaurante, substituição segura da capa anterior e limite de 10 MB.
+- Migração Flyway incremental adiciona a constraint e índice único parcial.
+- Painel de mídia permite enviar, pré-visualizar, substituir e remover a capa.
+
+
+## Evolução — histórico persistente de alterações
+
+- Criada a tabela `restaurant_audit_event` com índice por restaurante/data.
+- Registradas alterações de perfil por nomes de campos, publicação/despublicação, grade semanal, upload/substituição e exclusão de logo, capa e fotos.
+- Não são armazenados valores antigos/novos, endereço, telefone, conteúdo de arquivos, tokens ou credenciais.
+- Endpoint autenticado `GET /api/v1/restaurants/{restaurantId}/audit`, limitado aos 100 eventos mais recentes e acessível somente a OWNER/MANAGER.

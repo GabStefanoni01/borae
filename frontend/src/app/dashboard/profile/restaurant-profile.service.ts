@@ -31,7 +31,7 @@ export interface RestaurantProfile {
 
 /**
  * PATCH /restaurants/{id}: campo omitido = mantém o valor; string vazia = limpa o campo.
- * Latitude/longitude omitidas mantêm os valores atuais (a API ainda não permite removê-las).
+ * Latitude/longitude omitidas mantêm os valores atuais; removeCoordinates=true limpa ambas explicitamente.
  */
 export interface UpdateRestaurantProfile {
   name?: string;
@@ -45,6 +45,8 @@ export interface UpdateRestaurantProfile {
   latitude?: number;
   longitude?: number;
   category?: string;
+  /** Remove latitude e longitude já salvas; não pode ser combinado com novas coordenadas. */
+  removeCoordinates?: boolean;
 }
 
 export type DayOfWeek = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDAY' | 'SATURDAY' | 'SUNDAY';
@@ -52,7 +54,16 @@ export type DayOfWeek = 'MONDAY' | 'TUESDAY' | 'WEDNESDAY' | 'THURSDAY' | 'FRIDA
 export interface BusinessInterval { opensAt: string; closesAt: string; }
 export interface BusinessDay { dayOfWeek: DayOfWeek; intervals: BusinessInterval[]; }
 
-export type MediaType = 'LOGO' | 'PHOTO';
+export type MediaType = 'LOGO' | 'COVER' | 'PHOTO';
+
+export interface RestaurantAuditEvent {
+  id: string;
+  actorUserId: string;
+  eventType: string;
+  summary: string;
+  subjectId: string | null;
+  createdAt: string;
+}
 
 export interface RestaurantMedia {
   id: string;
@@ -69,6 +80,7 @@ export interface RestaurantMedia {
 /** Limites documentados pela API de mídia (validados de novo no servidor). */
 export const MEDIA_LIMITS = {
   LOGO: 5 * 1024 * 1024,
+  COVER: 10 * 1024 * 1024,
   PHOTO: 10 * 1024 * 1024,
   maxPhotos: 100,
   types: ['image/jpeg', 'image/png', 'image/webp'],
@@ -103,6 +115,10 @@ export class RestaurantProfileService {
   /** Substitui a grade semanal inteira; dias omitidos ficam fechados. */
   replaceBusinessHours(restaurantId: string, days: BusinessDay[]): Observable<BusinessDay[]> {
     return this.http.put<BusinessDay[]>(`${this.base(restaurantId)}/business-hours`, { days });
+  }
+
+  getAudit(restaurantId: string): Observable<RestaurantAuditEvent[]> {
+    return this.http.get<RestaurantAuditEvent[]>(`${this.base(restaurantId)}/audit`);
   }
 
   listMedia(restaurantId: string): Observable<RestaurantMedia[]> {
@@ -163,7 +179,7 @@ export function profileErrorMessage(error: unknown, context: 'profile' | 'hours'
       if (status === 400) return 'A grade não foi aceita. Confira se cada dia aberto tem horários completos, se o fechamento é depois da abertura e se os intervalos não se sobrepõem.';
       break;
     case 'media-upload':
-      if (status === 413) return 'Arquivo grande demais. A logo pode ter até 5 MB e cada foto até 10 MB.';
+      if (status === 413) return 'Arquivo grande demais. A logo pode ter até 5 MB; a capa e cada foto, até 10 MB.';
       if (status === 409) return 'O restaurante já atingiu o limite de 100 fotos.';
       if (status === 400) return 'Não foi possível processar a imagem. Envie um arquivo JPEG, PNG ou WebP válido.';
       break;

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -33,6 +34,9 @@ class RestaurantServiceTest {
 
     @Mock
     private RestaurantBusinessHoursRepository businessHoursRepository;
+
+    @Mock
+    private RestaurantAuditService auditService;
 
     @InjectMocks
     private RestaurantService restaurantService;
@@ -82,6 +86,8 @@ class RestaurantServiceTest {
         assertEquals(new BigDecimal("-23.5505200"), response.latitude());
         assertEquals(new BigDecimal("-46.6333080"), response.longitude());
         assertEquals("Brasileira", response.category());
+        verify(auditService).record(restaurantId, owner, "PROFILE_UPDATED",
+                "Campos alterados: name, slug, description, phone, instagram, website, address, latitude, longitude, category", null);
     }
 
     @Test
@@ -123,6 +129,27 @@ class RestaurantServiceTest {
     }
 
     @Test
+    void ownerCanRemovePreviouslySavedCoordinatesExplicitly() {
+        grantRole(RestaurantRole.OWNER);
+        restaurant.updateProfile(
+                restaurant.getName(), restaurant.getSlug(), restaurant.getDescription(),
+                null, null, null, null, "Rua Central, 100", new BigDecimal("-23.5"),
+                new BigDecimal("-46.6"), "Brasileira"
+        );
+        when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
+
+        RestaurantProfileResponse response = restaurantService.updateProfile(
+                restaurantId,
+                new UpdateRestaurantProfileRequest(null, null, null, null, null, null, null, null,
+                        null, null, null, true),
+                owner
+        );
+
+        assertEquals(null, response.latitude());
+        assertEquals(null, response.longitude());
+    }
+
+    @Test
     void coordinatesMustBeProvidedAsAPair() {
         grantRole(RestaurantRole.OWNER);
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
@@ -143,6 +170,8 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
         RestaurantProfileResponse response = restaurantService.publish(restaurantId, owner);
         assertEquals(RestaurantPublicationStatus.PUBLISHED, response.publicationStatus());
+        verify(auditService).record(restaurantId, owner, "RESTAURANT_PUBLISHED",
+                "Perfil do restaurante publicado.", null);
     }
 
     @Test
@@ -185,6 +214,8 @@ class RestaurantServiceTest {
         when(restaurantRepository.findById(restaurantId)).thenReturn(Optional.of(restaurant));
         RestaurantProfileResponse response = restaurantService.unpublish(restaurantId, owner);
         assertEquals(RestaurantPublicationStatus.DRAFT, response.publicationStatus());
+        verify(auditService).record(restaurantId, owner, "RESTAURANT_UNPUBLISHED",
+                "Perfil do restaurante despublicado.", null);
     }
 
     @Test
@@ -228,6 +259,8 @@ class RestaurantServiceTest {
         assertEquals(LocalTime.of(14, 0), response.get(0).intervals().get(1).opensAt());
         verify(businessHoursRepository).deleteAllByRestaurant_Id(restaurantId);
         verify(businessHoursRepository).saveAll(anyList());
+        verify(auditService).record(restaurantId, owner, "BUSINESS_HOURS_UPDATED",
+                "Grade semanal atualizada: 2 dia(s) configurado(s).", null);
     }
 
     @Test
@@ -279,6 +312,84 @@ class RestaurantServiceTest {
         verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
     }
 
+    @Test
+    void staffCannotReplaceBusinessHours() {
+        grantRole(RestaurantRole.STAFF);
+        ReplaceBusinessHoursRequest schedule = new ReplaceBusinessHoursRequest(List.of(
+                new BusinessHoursDayRequest(DayOfWeek.MONDAY, List.of(
+                        new BusinessHoursIntervalRequest(LocalTime.of(9, 0), LocalTime.of(18, 0))
+                ))
+        ));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.replaceBusinessHours(restaurantId, schedule, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
+        verify(businessHoursRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void userWithoutMembershipCannotReplaceAnotherRestaurantsBusinessHours() {
+        ReplaceBusinessHoursRequest schedule = new ReplaceBusinessHoursRequest(List.of(
+                new BusinessHoursDayRequest(DayOfWeek.TUESDAY, List.of(
+                        new BusinessHoursIntervalRequest(LocalTime.of(10, 0), LocalTime.of(17, 0))
+                ))
+        ));
+
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.replaceBusinessHours(restaurantId, schedule, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(businessHoursRepository, never()).deleteAllByRestaurant_Id(restaurantId);
+        verify(businessHoursRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void staffCannotUnpublishRestaurantProfile() {
+        grantRole(RestaurantRole.STAFF);
+        restaurant.publish();
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.unpublish(restaurantId, owner));
+
+        assertEquals(403, exception.getStatusCode().value());
+        assertEquals(RestaurantPublicationStatus.PUBLISHED, restaurant.getPublicationStatus());
+    }
+
+    @Test
+    void userWithoutMembershipCannotUpdateAnotherRestaurantsProfile() {
+        ResponseStatusException exception = assertThrows(ResponseStatusException.class,
+                () -> restaurantService.updateProfile(
+                        restaurantId,
+                        request("Nome indevido", null, null, null, null, null, null, null, null, null, null),
+                        owner
+                ));
+
+        assertEquals(403, exception.getStatusCode().value());
+        verify(restaurantRepository, never()).save(restaurant);
+    }
+
+
+    @Test
+    void inactiveMembershipCannotReadRestaurantProfile() {
+        when(membershipRepository.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurantId))
+                .thenReturn(Optional.empty());
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> restaurantService.getProfile(restaurantId, owner)).getStatusCode().value());
+        verify(restaurantRepository, never()).findById(restaurantId);
+    }
+
+    @Test
+    void inactiveRestaurantCannotBeReadEvenWithPreviouslyActiveMembership() {
+        grantRole(RestaurantRole.OWNER);
+        ReflectionTestUtils.setField(restaurant, "active", false);
+
+        assertEquals(403, assertThrows(ResponseStatusException.class,
+                () -> restaurantService.getProfile(restaurantId, owner)).getStatusCode().value());
+        verify(restaurantRepository, never()).findById(restaurantId);
+    }
+
     private UpdateRestaurantProfileRequest request(
             String name, String description, String slug, String phone, String whatsapp,
             String instagram, String website, String address, String latitude, String longitude, String category
@@ -287,7 +398,7 @@ class RestaurantServiceTest {
                 name, description, slug, phone, whatsapp, instagram, website, address,
                 latitude == null ? null : new BigDecimal(latitude.trim()),
                 longitude == null ? null : new BigDecimal(longitude.trim()),
-                category
+                category, false
         );
     }
 

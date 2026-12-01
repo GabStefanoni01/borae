@@ -14,6 +14,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -24,15 +25,18 @@ public class RestaurantService {
     private final RestaurantRepository restaurantRepository;
     private final RestaurantMembershipRepository membershipRepository;
     private final RestaurantBusinessHoursRepository businessHoursRepository;
+    private final RestaurantAuditService auditService;
 
     public RestaurantService(
             RestaurantRepository restaurantRepository,
             RestaurantMembershipRepository membershipRepository,
-            RestaurantBusinessHoursRepository businessHoursRepository
+            RestaurantBusinessHoursRepository businessHoursRepository,
+            RestaurantAuditService auditService
     ) {
         this.restaurantRepository = restaurantRepository;
         this.membershipRepository = membershipRepository;
         this.businessHoursRepository = businessHoursRepository;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -77,8 +81,14 @@ public class RestaurantService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Este endereço público já está em uso.");
         }
 
-        BigDecimal latitude = request.latitude() == null ? restaurant.getLatitude() : request.latitude();
-        BigDecimal longitude = request.longitude() == null ? restaurant.getLongitude() : request.longitude();
+        if (request.removeCoordinates() && (request.latitude() != null || request.longitude() != null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Não envie novas coordenadas junto com a solicitação de remoção.");
+        }
+        BigDecimal latitude = request.removeCoordinates() ? null
+                : request.latitude() == null ? restaurant.getLatitude() : request.latitude();
+        BigDecimal longitude = request.removeCoordinates() ? null
+                : request.longitude() == null ? restaurant.getLongitude() : request.longitude();
         if ((latitude == null) != (longitude == null)) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -93,19 +103,30 @@ public class RestaurantService {
             validateRequiredFieldsForPublication(name, slug, updatedCategory, updatedAddress);
         }
 
-        restaurant.updateProfile(
-                name,
-                slug,
-                request.description() == null ? restaurant.getDescription() : optionalText(request.description()),
-                request.phone() == null ? restaurant.getPhone() : optionalText(request.phone()),
-                request.whatsapp() == null ? restaurant.getWhatsapp() : optionalText(request.whatsapp()),
-                request.instagram() == null ? restaurant.getInstagram() : optionalText(request.instagram()),
-                request.website() == null ? restaurant.getWebsite() : optionalText(request.website()),
-                updatedAddress,
-                latitude,
-                longitude,
-                updatedCategory
-        );
+        String updatedDescription = request.description() == null ? restaurant.getDescription() : optionalText(request.description());
+        String updatedPhone = request.phone() == null ? restaurant.getPhone() : optionalText(request.phone());
+        String updatedWhatsapp = request.whatsapp() == null ? restaurant.getWhatsapp() : optionalText(request.whatsapp());
+        String updatedInstagram = request.instagram() == null ? restaurant.getInstagram() : optionalText(request.instagram());
+        String updatedWebsite = request.website() == null ? restaurant.getWebsite() : optionalText(request.website());
+        List<String> changedFields = new ArrayList<>();
+        addChangedField(changedFields, "name", restaurant.getName(), name);
+        addChangedField(changedFields, "slug", restaurant.getSlug(), slug);
+        addChangedField(changedFields, "description", restaurant.getDescription(), updatedDescription);
+        addChangedField(changedFields, "phone", restaurant.getPhone(), updatedPhone);
+        addChangedField(changedFields, "whatsapp", restaurant.getWhatsapp(), updatedWhatsapp);
+        addChangedField(changedFields, "instagram", restaurant.getInstagram(), updatedInstagram);
+        addChangedField(changedFields, "website", restaurant.getWebsite(), updatedWebsite);
+        addChangedField(changedFields, "address", restaurant.getAddress(), updatedAddress);
+        addChangedField(changedFields, "latitude", restaurant.getLatitude(), latitude);
+        addChangedField(changedFields, "longitude", restaurant.getLongitude(), longitude);
+        addChangedField(changedFields, "category", restaurant.getCategory(), updatedCategory);
+
+        restaurant.updateProfile(name, slug, updatedDescription, updatedPhone, updatedWhatsapp,
+                updatedInstagram, updatedWebsite, updatedAddress, latitude, longitude, updatedCategory);
+        if (!changedFields.isEmpty()) {
+            auditService.record(restaurantId, actor, "PROFILE_UPDATED",
+                    "Campos alterados: " + String.join(", ", changedFields), null);
+        }
         return RestaurantProfileResponse.from(restaurant);
     }
 
@@ -122,7 +143,11 @@ public class RestaurantService {
                 restaurant.getCategory(),
                 restaurant.getAddress()
         );
+        boolean wasPublished = restaurant.getPublicationStatus() == RestaurantPublicationStatus.PUBLISHED;
         restaurant.publish();
+        if (!wasPublished) {
+            auditService.record(restaurantId, actor, "RESTAURANT_PUBLISHED", "Perfil do restaurante publicado.", null);
+        }
         return RestaurantProfileResponse.from(restaurant);
     }
 
@@ -156,8 +181,18 @@ public class RestaurantService {
         if (restaurant.getPublicationStatus() == RestaurantPublicationStatus.SUSPENDED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Este restaurante está suspenso e não pode ser alterado pelo painel.");
         }
+        boolean wasPublished = restaurant.getPublicationStatus() == RestaurantPublicationStatus.PUBLISHED;
         restaurant.unpublish();
+        if (wasPublished) {
+            auditService.record(restaurantId, actor, "RESTAURANT_UNPUBLISHED", "Perfil do restaurante despublicado.", null);
+        }
         return RestaurantProfileResponse.from(restaurant);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RestaurantAuditEventResponse> getAudit(UUID restaurantId, UserAccount actor) {
+        findActiveRestaurant(restaurantId);
+        return auditService.list(restaurantId, actor);
     }
 
     @Transactional(readOnly = true)
@@ -209,7 +244,13 @@ public class RestaurantService {
         }
 
         businessHoursRepository.saveAll(entries);
+        auditService.record(restaurantId, actor, "BUSINESS_HOURS_UPDATED",
+                "Grade semanal atualizada: " + request.days().size() + " dia(s) configurado(s).", null);
         return getBusinessHoursAfterReplacement(request);
+    }
+
+    private void addChangedField(List<String> fields, String field, Object before, Object after) {
+        if (!Objects.equals(before, after)) fields.add(field);
     }
 
     private List<BusinessHoursDayResponse> getBusinessHoursAfterReplacement(ReplaceBusinessHoursRequest request) {

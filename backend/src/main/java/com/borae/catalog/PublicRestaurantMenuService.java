@@ -108,6 +108,9 @@ public class PublicRestaurantMenuService {
         String logoUrl = mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.LOGO)
                 .map(com.borae.identity.RestaurantMedia::getPublicUrl)
                 .orElse(null);
+        String coverUrl = mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurant.getId(), RestaurantMediaType.COVER)
+                .map(com.borae.identity.RestaurantMedia::getPublicUrl)
+                .orElse(null);
         List<RestaurantBusinessHours> businessHours =
                 businessHoursRepository.findAllByRestaurant_IdOrderByDayOfWeekAscPositionAsc(restaurant.getId());
         LocalDateTime now = LocalDateTime.now(ZoneId.of("America/Sao_Paulo"));
@@ -116,6 +119,6 @@ public class PublicRestaurantMenuService {
                 .filter(hours -> hours.getDayOfWeek() == today)
                 .anyMatch(hours -> !now.toLocalTime().isBefore(hours.getOpeningTime())
                         && now.toLocalTime().isBefore(hours.getClosingTime()));
-        return PublicRestaurantMenuResponse.from(restaurant, menus, logoUrl, isOpen);
+        return PublicRestaurantMenuResponse.from(restaurant, menus, logoUrl, coverUrl, isOpen);
     }
 }

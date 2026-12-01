@@ -19,6 +19,7 @@ public class RestaurantMediaService {
 
     private static final Logger log = LoggerFactory.getLogger(RestaurantMediaService.class);
     private static final long LOGO_MAX_BYTES = 5L * 1024 * 1024;
+    private static final long COVER_MAX_BYTES = 10L * 1024 * 1024;
     private static final long PHOTO_MAX_BYTES = 10L * 1024 * 1024;
     private static final long MAX_PHOTOS = 100L;
 
@@ -27,17 +28,20 @@ public class RestaurantMediaService {
     private final RestaurantMediaRepository mediaRepository;
     private final RestaurantObjectStorage storage;
     private final RestaurantImageProcessor imageProcessor;
+    private final RestaurantAuditService auditService;
 
     public RestaurantMediaService(RestaurantRepository restaurantRepository,
                                   RestaurantMembershipRepository membershipRepository,
                                   RestaurantMediaRepository mediaRepository,
                                   RestaurantObjectStorage storage,
-                                  RestaurantImageProcessor imageProcessor) {
+                                  RestaurantImageProcessor imageProcessor,
+                                  RestaurantAuditService auditService) {
         this.restaurantRepository = restaurantRepository;
         this.membershipRepository = membershipRepository;
         this.mediaRepository = mediaRepository;
         this.storage = storage;
         this.imageProcessor = imageProcessor;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -45,7 +49,7 @@ public class RestaurantMediaService {
         requireManagerAccess(restaurantId, actor);
         return mediaRepository.findAllByRestaurant_IdAndMediaTypeInOrderByCreatedAtDesc(
                         restaurantId,
-                        List.of(RestaurantMediaType.LOGO, RestaurantMediaType.PHOTO)
+                        List.of(RestaurantMediaType.LOGO, RestaurantMediaType.COVER, RestaurantMediaType.PHOTO)
                 )
                 .stream().map(RestaurantMediaResponse::from).toList();
     }
@@ -62,10 +66,11 @@ public class RestaurantMediaService {
                     "Imagens de produtos devem ser enviadas pelo endpoint específico do produto.");
         }
 
-        long maxBytes = type == RestaurantMediaType.LOGO ? LOGO_MAX_BYTES : PHOTO_MAX_BYTES;
+        long maxBytes = type == RestaurantMediaType.LOGO ? LOGO_MAX_BYTES
+                : type == RestaurantMediaType.COVER ? COVER_MAX_BYTES : PHOTO_MAX_BYTES;
         if (file.getSize() > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : "Cada foto pode ter no máximo 10 MB.");
+                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : type == RestaurantMediaType.COVER ? "A capa pode ter no máximo 10 MB." : "Cada foto pode ter no máximo 10 MB.");
         }
         if (type == RestaurantMediaType.PHOTO &&
                 mediaRepository.countByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.PHOTO) >= MAX_PHOTOS) {
@@ -80,7 +85,7 @@ public class RestaurantMediaService {
         }
         if (original.length > maxBytes) {
             throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : "Cada foto pode ter no máximo 10 MB.");
+                    type == RestaurantMediaType.LOGO ? "A logo pode ter no máximo 5 MB." : type == RestaurantMediaType.COVER ? "A capa pode ter no máximo 10 MB." : "Cada foto pode ter no máximo 10 MB.");
         }
         RestaurantImageProcessor.ProcessedImage processed =
                 imageProcessor.process(original, file.getOriginalFilename(), file.getContentType());
@@ -89,8 +94,8 @@ public class RestaurantMediaService {
                 .filter(Restaurant::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurante não encontrado."));
 
-        RestaurantMedia previousLogo = type == RestaurantMediaType.LOGO
-                ? mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurantId, RestaurantMediaType.LOGO).orElse(null)
+        RestaurantMedia previousSingleImage = type == RestaurantMediaType.LOGO || type == RestaurantMediaType.COVER
+                ? mediaRepository.findFirstByRestaurant_IdAndMediaType(restaurantId, type).orElse(null)
                 : null;
 
         String folder = "/restaurants/" + restaurantId + "/" + type.name().toLowerCase();
@@ -100,15 +105,15 @@ public class RestaurantMediaService {
 
         RestaurantMedia saved;
         try {
-            if (previousLogo != null) {
-                mediaRepository.delete(previousLogo);
+            if (previousSingleImage != null) {
+                mediaRepository.delete(previousSingleImage);
                 mediaRepository.flush();
             }
             saved = mediaRepository.save(new RestaurantMedia(restaurant, type, uploaded.fileId(), uploaded.publicUrl(),
                     processed.contentType(), processed.bytes().length, processed.width(), processed.height()));
             deleteUploadedAssetIfTransactionRollsBack(uploaded.fileId());
-            if (previousLogo != null) {
-                deleteFromStorageAfterCommit(previousLogo.getProviderFileId());
+            if (previousSingleImage != null) {
+                deleteFromStorageAfterCommit(previousSingleImage.getProviderFileId());
             }
         } catch (RuntimeException exception) {
             try {
@@ -120,6 +125,12 @@ public class RestaurantMediaService {
             }
             throw exception;
         }
+        String eventType = type.name() + "_UPLOADED";
+        String summary = type == RestaurantMediaType.LOGO ? "Logo do restaurante enviada."
+                : type == RestaurantMediaType.COVER ? "Imagem de capa enviada."
+                : "Foto adicionada à galeria.";
+        if (previousSingleImage != null) summary = summary.replace(" enviada.", " substituída.");
+        auditService.record(restaurantId, actor, eventType, summary, saved.getId());
         return RestaurantMediaResponse.from(saved);
     }
 
@@ -134,6 +145,10 @@ public class RestaurantMediaService {
         }
         mediaRepository.delete(media);
         deleteFromStorageAfterCommit(media.getProviderFileId());
+        auditService.record(restaurantId, actor, media.getMediaType().name() + "_DELETED",
+                media.getMediaType() == RestaurantMediaType.LOGO ? "Logo removida."
+                        : media.getMediaType() == RestaurantMediaType.COVER ? "Imagem de capa removida."
+                        : "Foto removida da galeria.", mediaId);
     }
 
     private void deleteUploadedAssetIfTransactionRollsBack(String fileId) {

@@ -58,6 +58,9 @@ type LoadState = 'loading' | 'ready' | 'not-found' | 'error';
           @if (data(); as r) {
             <main class="pm-main">
               <section class="pm-hero" aria-labelledby="pm-name">
+                @if (r.coverUrl) {
+                  <img class="pm-cover" [src]="r.coverUrl" [alt]="'Imagem de capa de ' + r.name" loading="eager" decoding="async">
+                }
                 @if (r.logoUrl && !logoFailed()) {
                   <img class="pm-logo" [src]="r.logoUrl" [alt]="'Logo de ' + r.name" loading="eager" decoding="async" (error)="logoFailed.set(true)">
                 } @else {

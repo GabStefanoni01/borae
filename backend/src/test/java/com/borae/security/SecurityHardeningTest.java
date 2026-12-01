@@ -18,6 +18,7 @@ import com.borae.identity.Restaurant;
 import com.borae.identity.RestaurantImageProcessor;
 import com.borae.identity.RestaurantMediaRepository;
 import com.borae.identity.RestaurantMediaService;
+import com.borae.identity.RestaurantAuditService;
 import com.borae.identity.RestaurantMediaType;
 import com.borae.identity.RestaurantMembership;
 import com.borae.identity.RestaurantMembershipRepository;
@@ -446,7 +447,7 @@ class SecurityHardeningTest {
         RestaurantMediaRepository mediaRepo = mock(RestaurantMediaRepository.class);
         RestaurantObjectStorage storage = mock(RestaurantObjectStorage.class);
         RestaurantMediaService mediaService = new RestaurantMediaService(
-                restaurantRepo, membershipRepo, mediaRepo, storage, imageProcessor);
+                restaurantRepo, membershipRepo, mediaRepo, storage, imageProcessor, mock(RestaurantAuditService.class));
 
         UserAccount owner = new UserAccount("Owner", "owner@example.com", "hash");
         Restaurant restaurant = new Restaurant("Restaurante", "rest-123", null);
