@@ -59,6 +59,19 @@ public class AssistantQuotaService {
         );
     }
 
+    /** Consome somente a cota diária do restaurante para interações autenticadas no dashboard. */
+    @Transactional
+    public QuotaConsumption consumeRestaurantInteraction(UUID restaurantId) {
+        if (restaurantId == null) {
+            throw new IllegalArgumentException("O restaurante é obrigatório para consumir a cota.");
+        }
+        LocalDate quotaDate = LocalDate.now(BUSINESS_ZONE);
+        int consumed = consumeScope(quotaDate, "RESTAURANT", restaurantId.toString(),
+                RESTAURANT_DAILY_LIMIT, QuotaScope.RESTAURANT);
+        ZonedDateTime resetsAt = quotaDate.plusDays(1).atStartOfDay(BUSINESS_ZONE);
+        return new QuotaConsumption(0, RESTAURANT_DAILY_LIMIT - consumed, resetsAt);
+    }
+
     private int consumeScope(LocalDate date, String scopeType, String scopeKey,
                              int limit, QuotaScope scope) {
         List<Integer> consumed = jdbcTemplate.query(
