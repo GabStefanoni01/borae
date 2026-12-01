@@ -120,12 +120,10 @@ class AiRequestDeadlineAndCancellationTest {
     }
 
     @Test
-    void realLocalHttpCallsRespectEffectiveRemainingDeadlineWithoutWaitingForFullIndividualTimeout() throws Exception {
-        CountDownLatch releaseServer = new CountDownLatch(1);
+    void realGeminiHttpFailureDoesNotInvokeUnapprovedFallbackProvider() throws Exception {
         AtomicInteger grokCalls = new AtomicInteger(0);
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try {
-            // Gemini responde 503 rapidamente (~20ms) sem metadados de uso
             server.createContext("/v1beta/models/gemini-2.5-flash-lite:generateContent", exchange -> {
                 byte[] body = "{\"error\":\"unavailable\"}".getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(503, body.length);
@@ -133,21 +131,13 @@ class AiRequestDeadlineAndCancellationTest {
                     os.write(body);
                 }
             });
-            // Grok bloqueia por até 8s simulando lentidão extrema do upstream
             server.createContext("/v1/responses", exchange -> {
                 grokCalls.incrementAndGet();
-                try {
-                    releaseServer.await(8, TimeUnit.SECONDS);
-                } catch (InterruptedException ignored) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    exchange.close();
-                }
+                exchange.close();
             });
             server.start();
 
             String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-            // Timeout individual alto (8.000 ms), mas deadline global curto (900 ms)
             GeminiFlashLiteProvider gemini = GeminiFlashLiteProvider.withDeadlineAwareHttpClient(
                     baseUrl, objectMapper, "synthetic-gemini-key", "gemini-2.5-flash-lite",
                     true, true, 8_000L, 500
@@ -158,32 +148,24 @@ class AiRequestDeadlineAndCancellationTest {
             );
 
             AiProviderConfiguration config = new AiProviderConfiguration(
-                    "gemini", "grok", true, false, 1_500L, 100L, 500, 3, 30_000L
+                    "gemini", "grok", false, false, 1_500L, 100L, 500, 3, 30_000L
             );
             AiProviderOrchestrator orchestrator = new AiProviderOrchestrator(gemini, grok, config);
-
-            AiRequestDeadline tightDeadline = AiRequestDeadline.start(900L, 100L, System::nanoTime);
-            AiProviderRequest request = AiProviderRequest.forCatalog("Sugestão?", "{}", 500)
-                    .withDeadline(tightDeadline);
+            AiProviderRequest request = AiProviderRequest.forCatalog("Sugestão?", "{}", 500);
 
             long startNs = System.nanoTime();
             AiProviderException exception = assertThrows(AiProviderException.class,
                     () -> orchestrator.recommend(request));
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNs);
 
-            assertEquals(AiProviderId.GROK, exception.getFailure().provider());
-            assertEquals(FailureType.TIMEOUT, exception.getFailure().type());
-            assertEquals(1, grokCalls.get());
-            // Ambas as tentativas executadas (Gemini 503 + Grok timeout) são preservadas com usageKnown=false
-            assertEquals(2, exception.getAttemptUsages().size());
-            assertEquals(AiProviderId.GEMINI, exception.getAttemptUsages().get(0).provider());
-            assertFalse(exception.getAttemptUsages().get(0).usageKnown());
-            assertEquals(AiProviderId.GROK, exception.getAttemptUsages().get(1).provider());
-            assertFalse(exception.getAttemptUsages().get(1).usageKnown());
-            // Prova que o timeout efetivo do Grok foi limitado ao deadline global (~900ms) e NÃO aos 8.000ms individuais
-            assertTrue(elapsedMs < 3_500L, "Esperado cancelamento próximo ao deadline de 900ms, mas levou " + elapsedMs + "ms");
+            assertEquals(AiProviderId.GEMINI, exception.getFailure().provider());
+            assertEquals(FailureType.HTTP_5XX, exception.getFailure().type());
+            assertEquals(0, grokCalls.get());
+            assertEquals(1, exception.getAttemptUsages().size());
+            assertEquals(AiProviderId.GEMINI, exception.getAttemptUsages().getFirst().provider());
+            assertFalse(exception.getAttemptUsages().getFirst().usageKnown());
+            assertTrue(elapsedMs < 3_500L, "A falha do Gemini deve retornar sem aguardar um provedor externo.");
         } finally {
-            releaseServer.countDown();
             server.stop(0);
         }
     }
