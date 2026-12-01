@@ -123,6 +123,11 @@ class RestaurantAuditPostgresIntegrationTest {
                 WHERE schemaname = current_schema()
                   AND indexname = 'idx_restaurant_audit_event_restaurant_created'
                 """, Integer.class) > 0);
+        assertTrue(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM pg_indexes
+                WHERE schemaname = current_schema()
+                  AND indexname = 'idx_restaurant_audit_event_restaurant_created_id'
+                """, Integer.class) > 0);
     }
 
     private void insertEvent(UUID id, UUID restaurantId, String eventType, String summary) {
