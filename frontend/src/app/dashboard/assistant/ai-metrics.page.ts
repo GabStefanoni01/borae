@@ -32,7 +32,7 @@ interface Metrics {
           <article class="d-card mx-card"><span>Interações no período</span><strong>{{ m.interactions }}</strong><small>Últimos {{ m.days }} dias</small></article>
           <article class="d-card mx-card"><span>Consumo hoje</span><strong>{{ m.consumedToday }} <small>/ {{ m.dailyLimit }}</small></strong><div class="mx-progress"><i [style.width.%]="quotaPercent()"></i></div><small>{{ m.dailyLimit - m.consumedToday }} interações restantes</small></article>
           <article class="d-card mx-card"><span>Tokens utilizados</span><strong>{{ (m.inputTokens + m.outputTokens).toLocaleString('pt-BR') }}</strong><small>{{ m.inputTokens.toLocaleString('pt-BR') }} entrada · {{ m.outputTokens.toLocaleString('pt-BR') }} saída</small></article>
-          <article class="d-card mx-card"><span>Custo estimado</span><strong>{{ m.estimatedCostUsd | currency:'USD':'symbol':'1.4-6':'en-US' }}</strong><small>{{ m.unavailableCostCount }} estimativas indisponíveis</small></article>
+          <article class="d-card mx-card"><span>Custo estimado</span><strong>@if (m.unavailableCostCount > 0 && m.estimatedCostUsd === 0) { Indisponível } @else { {{ m.estimatedCostUsd | currency:'USD':'symbol':'1.4-6':'en-US' }} }</strong><small>{{ m.unavailableCostCount }} estimativas indisponíveis</small></article>
           <article class="d-card mx-card"><span>Latência média</span><strong>{{ m.averageLatencyMs }} <small>ms</small></strong><small>Tempo médio de resposta</small></article>
           <article class="d-card mx-card"><span>Erros do provedor</span><strong>{{ m.providerErrors }}</strong><small>{{ m.noResults }} respostas sem resultado</small></article>
         </section>
