@@ -12,7 +12,6 @@ import java.util.UUID;
 
 @Service
 public class RestaurantAuditService {
-    private static final int DEFAULT_PAGE_SIZE = 20;
     private static final int MAX_PAGE_SIZE = 100;
 
     private final RestaurantAuditEventRepository repository;
