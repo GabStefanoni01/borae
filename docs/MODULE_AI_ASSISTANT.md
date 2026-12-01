@@ -1,6 +1,6 @@
 # Especificação de módulo — Assistente gastronômico
 
-**Status:** integrado no backend e no frontend do cardápio público na `main` (PR #35). Para esta fase, o único provedor aprovado é **Gemini Flash-Lite**. Grok/xAI permanece desativado e qualquer tentativa de habilitar fallback deve falhar na inicialização. A arquitetura anterior de contingência está preservada apenas como histórico técnico; não faz parte do fluxo ativo. Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos do Google.
+**Status:** assistente público no cardápio e copiloto autenticado no dashboard. O copiloto oferece orientação consultiva contextualizada com o perfil do restaurante; nesta primeira entrega não executa mutações nem consulta dados de vendas/pedidos que ainda não possuem API. A tela de métricas apresenta indicadores agregados dos dois fluxos. O único provedor aprovado é **Gemini Flash-Lite**; Grok/xAI permanece desativado e qualquer tentativa de habilitar fallback deve falhar na inicialização. Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos do Google.
 
 ## Provedor e arquitetura de integração — D-10
 
@@ -113,3 +113,14 @@ Cliques indicam interesse, não comprovam compra ou conversão. Métricas de ped
 - O backend aplica as cotas e nunca expõe a chave do Gemini ao frontend.
 
 Consulte [Decisões comerciais e operacionais](DECISIONS_COMMERCIAL_AND_OPERATIONS.md) para as condições completas.
+
+
+## Copiloto de gestão no dashboard
+
+- Endpoints autenticados: `POST /api/v1/restaurants/{restaurantId}/assistant/dashboard/interactions` e `GET /api/v1/restaurants/{restaurantId}/assistant/dashboard/metrics`.
+- Somente OWNER e MANAGER ativos do restaurante podem acessar os endpoints; o vínculo é revalidado no backend em cada chamada.
+- O contexto enviado ao Gemini é limitado ao perfil do restaurante selecionado. A mensagem do usuário não é persistida.
+- A cota diária de 100 interações por restaurante é compartilhada com o assistente público.
+- A primeira versão é consultiva: não executa alterações no cardápio, pedidos, preços, equipe ou configurações. Não inventa dados operacionais ausentes.
+- Métricas: interações, consumo diário, tokens, custo estimado em USD (quando os preços estiverem configurados), latência média, erros e série diária.
+- A tela não exibe conversas ou dados pessoais de consumidores.
