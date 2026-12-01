@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -84,12 +85,14 @@ public class RestaurantController {
 
     @GetMapping("/{restaurantId}/audit")
     @Operation(summary = "Consultar histórico de alterações do restaurante",
-            description = "Retorna até 100 eventos recentes para OWNER e MANAGER, sem valores de campos pessoais.")
-    public List<RestaurantAuditEventResponse> getAudit(
+            description = "Retorna uma página de eventos para OWNER e MANAGER. A resposta inclui o nome e o papel do autor no momento do evento, sem valores de campos pessoais.")
+    public RestaurantAuditPageResponse getAudit(
             @PathVariable UUID restaurantId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
             Authentication authentication
     ) {
-        return restaurantService.getAudit(restaurantId, currentUser(authentication));
+        return restaurantService.getAudit(restaurantId, currentUser(authentication), page, size);
     }
 
     @GetMapping("/{restaurantId}/business-hours")
