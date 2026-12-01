@@ -133,7 +133,7 @@ public class DashboardAssistantController {
                 FROM assistant_daily_metrics
                 WHERE restaurant_id = ? AND metric_date BETWEEN ? AND ?
                 GROUP BY metric_key
-                """, rs -> totals.put(rs.getString(1), rs.getLong(2)), restaurantId, from, today);
+                """, rs -> { totals.put(rs.getString(1), rs.getLong(2)); }, restaurantId, from, today);
 
         List<DailyMetric> daily = jdbc.query("""
                 SELECT metric_date, COALESCE(SUM(metric_value), 0)
