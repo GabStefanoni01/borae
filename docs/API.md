@@ -20,6 +20,7 @@ Consulte a documentação OpenAPI/Swagger publicada para obter os contratos comp
 | POST | `/api/v1/restaurants/{restaurantId}/publish` | OWNER ou MANAGER | Publica o perfil do restaurante e habilita sua página pública. |
 | POST | `/api/v1/restaurants/{restaurantId}/unpublish` | OWNER ou MANAGER | Despublica o perfil sem arquivar cardápios ou apagar conteúdo. |
 | GET | `/api/v1/restaurants/{restaurantId}/qrcode` | OWNER ou MANAGER | Gera e baixa um QR Code PNG para a URL pública do restaurante. |
+| GET | `/api/v1/restaurants/{restaurantId}/audit?page=0&size=20` | OWNER ou MANAGER | Consulta o histórico paginado de alterações, com identificação e papel do autor no momento do evento. |
 | GET | `/api/v1/restaurants/{restaurantId}/members` | OWNER ou MANAGER | Lista membros ativos do restaurante. |
 | POST | `/api/v1/restaurants/{restaurantId}/invitations` | OWNER | Cria convite para MANAGER ou STAFF. |
 | POST | `/api/v1/restaurant-invitations/accept` | Autenticado | Aceita convite usando o token e a conta com e-mail correspondente. |
@@ -149,4 +150,8 @@ O endpoint `POST /api/v1/restaurants/{restaurantId}/media` aceita `type=COVER` p
 
 ### Histórico de alterações do restaurante
 
-`GET /api/v1/restaurants/{restaurantId}/audit` retorna até 100 eventos recentes para OWNER e MANAGER. O histórico registra atualização de campos do perfil (somente nomes dos campos alterados, nunca os valores), publicação/despublicação, alteração da grade semanal e operações de logo, capa e galeria. Cada evento identifica o ator, tipo, resumo, entidade relacionada quando aplicável e timestamp. STAFF e usuários sem vínculo ativo não podem consultar.
+`GET /api/v1/restaurants/{restaurantId}/audit?page=0&size=20` retorna uma página do histórico para OWNER e MANAGER. `page` começa em zero; `size` aceita de 1 a 100 e usa 20 por padrão. A ordenação é decrescente por data e, em caso de empate, pelo ID do evento, evitando resultados instáveis entre páginas. A resposta contém `content`, `page`, `size`, `totalElements`, `totalPages`, `hasNext` e `hasPrevious`.
+
+O histórico registra atualização de campos do perfil (somente nomes dos campos alterados, nunca os valores), publicação/despublicação, alteração da grade semanal e operações de logo, capa e galeria. Cada evento preserva o nome e o papel do autor no momento da ação, além do ID, tipo, resumo, entidade relacionada quando aplicável e timestamp. A migração preenche os eventos antigos com o nome e o papel disponíveis no momento da migração; eventos sem correspondência recebem `Usuário removido` e/ou `UNKNOWN`. STAFF e usuários sem vínculo ativo não podem consultar.
+
+**Retenção:** não há expurgo automático. Os eventos são mantidos até que a política de retenção seja formalmente definida pelo produto/operador, evitando exclusão irreversível por uma regra arbitrária. Como ponto de partida para a decisão, recomenda-se avaliar retenção operacional de 12 meses, considerando obrigações contratuais e legais aplicáveis antes de ativar qualquer rotina de descarte.
