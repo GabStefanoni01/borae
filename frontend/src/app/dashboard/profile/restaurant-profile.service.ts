@@ -59,10 +59,22 @@ export type MediaType = 'LOGO' | 'COVER' | 'PHOTO';
 export interface RestaurantAuditEvent {
   id: string;
   actorUserId: string;
+  actorName: string;
+  actorRole: 'OWNER' | 'MANAGER' | 'STAFF' | 'UNKNOWN';
   eventType: string;
   summary: string;
   subjectId: string | null;
   createdAt: string;
+}
+
+export interface RestaurantAuditPage {
+  content: RestaurantAuditEvent[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+  hasPrevious: boolean;
 }
 
 export interface RestaurantMedia {
@@ -117,8 +129,10 @@ export class RestaurantProfileService {
     return this.http.put<BusinessDay[]>(`${this.base(restaurantId)}/business-hours`, { days });
   }
 
-  getAudit(restaurantId: string): Observable<RestaurantAuditEvent[]> {
-    return this.http.get<RestaurantAuditEvent[]>(`${this.base(restaurantId)}/audit`);
+  getAudit(restaurantId: string, page = 0, size = 20): Observable<RestaurantAuditPage> {
+    return this.http.get<RestaurantAuditPage>(`${this.base(restaurantId)}/audit`, {
+      params: { page, size }
+    });
   }
 
   listMedia(restaurantId: string): Observable<RestaurantMedia[]> {
