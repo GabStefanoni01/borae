@@ -1,0 +1,110 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
+import { API_URL } from '../../auth.service';
+import { IconComponent } from '../../shared/icon.component';
+import { RestaurantContext } from '../restaurant-context.service';
+import { PageHeaderComponent } from '../ui/ui.components';
+
+interface ChatMessage { role: 'assistant' | 'user'; text: string; }
+
+@Component({
+  selector: 'bo-dashboard-assistant-page',
+  standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, IconComponent, PageHeaderComponent],
+  template: `
+    <bo-page-header title="Copiloto do restaurante"
+      subtitle="Converse com o Boraê para tirar dúvidas e pensar nos próximos passos do seu negócio." />
+    @if (ctx.selected(); as restaurant) {
+      <section class="ai-layout">
+        <div class="ai-intro">
+          <div class="ai-orb"><bo-icon name="sparkles" [size]="24" /></div>
+          <div><strong>{{ restaurant.restaurantName }}</strong><p>Contexto do restaurante selecionado</p></div>
+          <span class="ai-model">Gemini Flash-Lite</span>
+        </div>
+        <div class="ai-chat" aria-live="polite">
+          @for (message of messages(); track $index) {
+            <article class="ai-message" [class.ai-user]="message.role === 'user'">
+              <span class="ai-avatar"><bo-icon [name]="message.role === 'assistant' ? 'sparkles' : 'user'" [size]="16" /></span>
+              <p>{{ message.text }}</p>
+            </article>
+          }
+          @if (busy()) {
+            <article class="ai-message"><span class="ai-avatar"><bo-icon name="sparkles" [size]="16" /></span><p class="ai-thinking">Analisando sua pergunta...</p></article>
+          }
+          @if (error()) { <p class="ai-error" role="alert">{{ error() }}</p> }
+          @if (messages().length === 1) {
+            <div class="ai-suggestions">
+              <button type="button" (click)="useSuggestion('Como posso melhorar a apresentação do meu restaurante?')">Como melhorar meu restaurante?</button>
+              <button type="button" (click)="useSuggestion('Me dê ideias de divulgação para atrair novos clientes.')">Ideias de divulgação</button>
+              <button type="button" (click)="useSuggestion('Quais informações devo analisar para precificar meu cardápio?')">Ajuda com precificação</button>
+            </div>
+          }
+        </div>
+        <form class="ai-composer" (ngSubmit)="send()">
+          <textarea name="message" [(ngModel)]="draft" rows="2" maxlength="1500"
+            placeholder="Pergunte sobre gestão, cardápio, atendimento, divulgação..." [disabled]="busy()"
+            aria-label="Mensagem para o assistente"></textarea>
+          <button class="d-btn d-btn-primary" type="submit" [disabled]="busy() || !draft.trim()">
+            <bo-icon name="arrow-right" [size]="17" /> Enviar
+          </button>
+        </form>
+        <p class="ai-disclaimer">O copiloto oferece orientações, não altera dados do sistema nesta versão. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
+      </section>
+    } @else {
+      <div class="d-card"><p class="d-card-text">Selecione ou cadastre um restaurante para utilizar o copiloto.</p></div>
+    }
+  `,
+  styles: [`
+    .ai-layout{max-width:900px;margin:18px auto 0;border:1px solid var(--d-border);border-radius:18px;background:var(--d-surface);overflow:hidden}
+    .ai-intro{display:flex;align-items:center;gap:12px;padding:18px 22px;border-bottom:1px solid var(--d-border);background:var(--d-cream)}
+    .ai-orb,.ai-avatar{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:50%;background:var(--d-primary-soft);color:var(--d-primary)}
+    .ai-intro strong{display:block;color:var(--d-ink)}.ai-intro p{margin:3px 0 0;color:var(--d-muted);font-size:12px}
+    .ai-model{margin-left:auto;color:var(--d-muted);font-size:12px}
+    .ai-chat{min-height:340px;max-height:560px;overflow:auto;padding:22px;display:flex;flex-direction:column;gap:18px}
+    .ai-message{display:flex;align-items:flex-start;gap:10px;max-width:88%}.ai-message p{margin:0;padding:12px 15px;border-radius:4px 14px 14px 14px;background:var(--d-cream);color:var(--d-ink-2);white-space:pre-wrap;line-height:1.55}
+    .ai-message.ai-user{align-self:flex-end;flex-direction:row-reverse}.ai-message.ai-user p{background:var(--d-primary);color:white;border-radius:14px 4px 14px 14px}
+    .ai-avatar{width:32px;height:32px;flex-basis:32px}.ai-user .ai-avatar{background:var(--d-cream);color:var(--d-ink-2)}
+    .ai-thinking{color:var(--d-muted)!important;font-style:italic}.ai-error{color:var(--d-danger,#b42318);font-size:13px}
+    .ai-suggestions{display:flex;flex-wrap:wrap;gap:8px;margin-left:42px}.ai-suggestions button{border:1px solid var(--d-border);border-radius:20px;padding:8px 12px;background:var(--d-surface);color:var(--d-ink-2);cursor:pointer;font-size:12px}
+    .ai-composer{display:flex;align-items:flex-end;gap:10px;padding:14px 18px;border-top:1px solid var(--d-border)}.ai-composer textarea{flex:1;resize:vertical;min-height:48px;max-height:140px;border:1px solid var(--d-border);border-radius:12px;padding:12px;background:var(--d-surface);color:var(--d-ink);font:inherit}
+    .ai-disclaimer{margin:0;padding:0 20px 16px;color:var(--d-muted);font-size:11px;line-height:1.5}
+    @media(max-width:600px){.ai-model{display:none}.ai-chat{min-height:300px;padding:14px}.ai-composer{padding:12px}.ai-message{max-width:96%}}
+  `]
+})
+export class DashboardAssistantPage {
+  protected readonly ctx = inject(RestaurantContext);
+  private readonly http = inject(HttpClient);
+  protected readonly messages = signal<ChatMessage[]>([
+    { role: 'assistant', text: 'Olá! Sou o copiloto do Boraê. Posso ajudar com ideias, organização, atendimento, cardápio, divulgação e gestão do restaurante. O que você gostaria de resolver hoje?' }
+  ]);
+  protected readonly busy = signal(false);
+  protected readonly error = signal('');
+  protected draft = '';
+  protected readonly restaurantId = computed(() => this.ctx.selected()?.restaurantId ?? null);
+
+  protected useSuggestion(value: string): void { this.draft = value; this.send(); }
+
+  protected send(): void {
+    const message = this.draft.trim();
+    const restaurantId = this.restaurantId();
+    if (!message || !restaurantId || this.busy()) return;
+    this.messages.update(items => [...items, { role: 'user', text: message }]);
+    this.draft = '';
+    this.error.set('');
+    this.busy.set(true);
+    this.http.post<{ answer: string; remainingRestaurant: number }>(
+      `${API_URL}/api/v1/restaurants/${restaurantId}/assistant/dashboard/interactions`, { message }
+    ).subscribe({
+      next: response => {
+        this.messages.update(items => [...items, { role: 'assistant', text: response.answer }]);
+        this.busy.set(false);
+      },
+      error: err => {
+        this.error.set(err?.error?.message ?? 'Não foi possível obter uma resposta agora. Tente novamente.');
+        this.busy.set(false);
+      }
+    });
+  }
+}
