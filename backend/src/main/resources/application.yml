@@ -83,8 +83,8 @@ app:
     ai:
       primary-provider: ${AI_PRIMARY_PROVIDER:gemini}
       fallback-provider: ${AI_FALLBACK_PROVIDER:grok}
-      fallback-enabled: ${AI_FALLBACK_ENABLED:true}
-      # Desabilitado por padrão: erros 401/403 ou configuração inválida não mascaram falha chamando o Grok.
+      fallback-enabled: ${AI_FALLBACK_ENABLED:false}
+      # Fallback externo não aprovado nesta fase; somente Gemini Flash-Lite pode ser utilizado.
       fallback-on-auth-or-config-error: ${AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR:false}
       total-timeout-ms: ${AI_TOTAL_TIMEOUT_MS:15000}
       min-fallback-budget-ms: ${AI_MIN_FALLBACK_BUDGET_MS:500}
