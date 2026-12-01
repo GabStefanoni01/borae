@@ -20,6 +20,12 @@ public class RestaurantAuditEvent {
     @Column(name = "actor_user_id", nullable = false)
     private UUID actorUserId;
 
+    @Column(name = "actor_name", nullable = false, length = 160)
+    private String actorName;
+
+    @Column(name = "actor_role", nullable = false, length = 40)
+    private String actorRole;
+
     @Column(name = "event_type", nullable = false, length = 48)
     private String eventType;
 
@@ -34,19 +40,29 @@ public class RestaurantAuditEvent {
 
     protected RestaurantAuditEvent() {}
 
-    public RestaurantAuditEvent(UUID restaurantId, UUID actorUserId, String eventType, String summary, UUID subjectId) {
+    public RestaurantAuditEvent(UUID restaurantId, UUID actorUserId, String actorName, String actorRole,
+                                String eventType, String summary, UUID subjectId) {
         this.id = UUID.randomUUID();
         this.restaurantId = restaurantId;
         this.actorUserId = actorUserId;
+        this.actorName = actorName;
+        this.actorRole = actorRole;
         this.eventType = eventType;
         this.summary = summary;
         this.subjectId = subjectId;
         this.createdAt = Instant.now();
     }
 
+    /** Compatibility constructor for legacy fixtures; production writes always snapshot the actor. */
+    public RestaurantAuditEvent(UUID restaurantId, UUID actorUserId, String eventType, String summary, UUID subjectId) {
+        this(restaurantId, actorUserId, "Usuário não identificado", "UNKNOWN", eventType, summary, subjectId);
+    }
+
     public UUID getId() { return id; }
     public UUID getRestaurantId() { return restaurantId; }
     public UUID getActorUserId() { return actorUserId; }
+    public String getActorName() { return actorName; }
+    public String getActorRole() { return actorRole; }
     public String getEventType() { return eventType; }
     public String getSummary() { return summary; }
     public UUID getSubjectId() { return subjectId; }
