@@ -51,6 +51,8 @@ export const DASHBOARD_ROUTES: Routes = [
       { path: 'qr-code', title: TITLE('Página pública e QR Code'), loadComponent: () => import('./catalog/publication.page').then(m => m.PublicationPage) },
       { path: 'equipe', title: TITLE('Equipe'), loadComponent: () => import('./pages/team.page').then(m => m.TeamPage) },
       { path: 'configuracoes', title: TITLE('Configurações'), loadComponent: () => import('./pages/settings.page').then(m => m.SettingsPage) },
+      { path: 'assistente-ia', title: TITLE('Copiloto do restaurante'), loadComponent: () => import('./assistant/dashboard-assistant.page').then(m => m.DashboardAssistantPage) },
+      { path: 'metricas-ia', title: TITLE('Métricas da IA'), loadComponent: () => import('./assistant/ai-metrics.page').then(m => m.AiMetricsPage) },
       { path: 'novo-restaurante', title: TITLE('Cadastrar restaurante'), loadComponent: () => import('./pages/create-restaurant.page').then(m => m.CreateRestaurantPage) },
       { path: 'convite', title: TITLE('Aceitar convite'), loadComponent: () => import('./pages/accept-invitation.page').then(m => m.AcceptInvitationPage) },
       ...plannedRoutes,
