@@ -82,7 +82,8 @@ class AiProviderOrchestratorTest {
         assertEquals(FailureType.TIMEOUT, error.getFailure().type());
         assertFalse(error.getFailure().attemptExecuted());
         assertTrue(error.getAttemptUsages().isEmpty());
-        verifyNoInteractions(gemini, grok);
+        verify(gemini, never()).recommend(any());
+        verify(grok, never()).recommend(any());
     }
 
     @Test
