@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { CurrencyPipe } from '@angular/common';
 import { API_URL } from '../../auth.service';
 import { IconComponent } from '../../shared/icon.component';
 import { RestaurantContext } from '../restaurant-context.service';
@@ -16,7 +17,7 @@ interface Metrics {
   selector: 'bo-ai-metrics-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, PageHeaderComponent],
+  imports: [IconComponent, PageHeaderComponent, CurrencyPipe],
   template: `
     <bo-page-header title="Métricas da IA" subtitle="Acompanhe consumo, limites e desempenho do copiloto e do assistente público." />
     @if (ctx.selected(); as restaurant) {
