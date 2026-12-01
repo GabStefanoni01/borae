@@ -63,18 +63,6 @@ export const DASHBOARD_MODULES: DashboardModule[] = [
     title: 'Página pública e QR Code', subtitle: 'Publique o perfil do restaurante e compartilhe o acesso aos cardápios.'
   },
   {
-    id: 'experiencias-3d', label: 'Experiências 3D', icon: 'cube', group: 'Experiência', path: 'experiencias-3d', status: 'planned',
-    title: 'Experiências 3D', subtitle: 'Prepare seus pratos para uma apresentação mais visual e interativa.',
-    summary: 'O Boraê está sendo desenvolvido para permitir a associação de imagens e modelos tridimensionais aos produtos do cardápio, aproximando os consumidores dos detalhes de cada prato.',
-    benefit: 'Pratos apresentados com mais detalhe, em 3D e realidade aumentada nos dispositivos compatíveis.',
-    features: [
-      'Upload e gerenciamento de imagens',
-      'Associação de mídia aos produtos',
-      'Modelos GLB/glTF com visualização 3D',
-      'Realidade aumentada em dispositivos compatíveis, com imagem comum como alternativa'
-    ]
-  },
-  {
     id: 'assistente-ia', label: 'Assistente IA', icon: 'sparkles', group: 'Experiência', path: 'assistente-ia', status: 'planned',
     title: 'Assistente gastronômico', subtitle: 'Uma nova maneira de conectar preferências e possibilidades do cardápio.',
     summary: 'O assistente gastronômico do Boraê está sendo planejado para compreender preferências, intenção de consumo e orçamento, oferecendo recomendações baseadas nos produtos reais do estabelecimento.',
