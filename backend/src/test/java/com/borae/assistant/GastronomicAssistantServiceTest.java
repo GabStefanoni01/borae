@@ -143,36 +143,23 @@ class GastronomicAssistantServiceTest {
     }
 
     @Test
-    void scenarioBAndD_grokFallbackOutputPassesSameBackendCatalogAllergyAndPriceValidations() {
+    void geminiFailureReturnsSafeUnavailableMessageWithoutCallingUnapprovedProvider() {
         when(geminiProvider.recommend(any())).thenThrow(
                 new AiProviderException(AiProviderId.GEMINI, FailureType.TIMEOUT, "Timeout Gemini")
         );
-        when(grokProvider.recommend(any())).thenReturn(AiProviderResponse.of(
-                AiProviderId.GROK,
-                "Este prato é 100% livre de glúten e sai por R$ 9,90!",
-                List.of(
-                        new AiProviderResponse.RecommendationCandidate(PRODUCT_ID, "Totalmente seguro para alérgicos por R$ 9,90."),
-                        new AiProviderResponse.RecommendationCandidate(UNAVAILABLE_PRODUCT_ID, "Indisponível"),
-                        new AiProviderResponse.RecommendationCandidate(FOREIGN_PRODUCT_ID, "Outro restaurante")
-                ),
-                190, 50
-        ));
 
         AssistantInteractionResponse response = service.interact(
                 "restaurante-demo", "valid-cookie",
                 new AssistantInteractionRequest("Tenho alergia a glúten, o que posso comer?", null, null)
         );
 
-        assertFalse(response.fallback());
-        assertEquals(1, response.recommendations().size());
-        assertEquals(PRODUCT_ID, response.recommendations().getFirst().productId());
-        assertEquals(2590, response.recommendations().getFirst().priceInCents());
-        assertFalse(response.answer().toLowerCase().contains("100% livre"));
-        assertFalse(response.answer().contains("R$ 9,90"));
+        assertTrue(response.fallback());
+        assertEquals("AI_UNAVAILABLE", response.fallbackCode());
+        assertTrue(response.recommendations().isEmpty());
         assertTrue(response.answer().toLowerCase().contains("confirme"));
         assertTrue(response.answer().toLowerCase().contains("restaurante"));
-        assertFalse(response.recommendations().getFirst().reason().contains("R$ 9,90"));
-        verify(metricsService).recordProviderSuccess(RESTAURANT_ID, AiProviderId.GROK, true);
+        verify(grokProvider, never()).recommend(any());
+        verify(metricsService).recordProviderError(RESTAURANT_ID);
     }
 
     @Test
@@ -214,11 +201,9 @@ class GastronomicAssistantServiceTest {
     }
 
     @Test
-    void scenarioE_returnsFallbackWhenBothGeminiAndGrokFail() {
+    void returnsGracefulUnavailableResponseWhenGeminiFailsWithoutFallback() {
         when(geminiProvider.recommend(any()))
                 .thenThrow(new AiProviderException(AiProviderId.GEMINI, FailureType.HTTP_5XX, 503, "Gemini indisponível"));
-        when(grokProvider.recommend(any()))
-                .thenThrow(new AiProviderException(AiProviderId.GROK, FailureType.SERVICE_UNAVAILABLE, "Grok indisponível"));
 
         AssistantInteractionResponse response = service.interact(
                 "restaurante-demo", "valid-cookie",
@@ -230,14 +215,12 @@ class GastronomicAssistantServiceTest {
         assertTrue(response.recommendations().isEmpty());
         assertNotNull(response.quota());
         verify(geminiProvider, times(1)).recommend(any());
-        verify(grokProvider, times(1)).recommend(any());
+        verify(grokProvider, never()).recommend(any());
     }
 
     @Test
     void doesNotConsumeQuotaWhenAllProvidersAreDisabled() {
         when(geminiProvider.isAvailable()).thenReturn(false);
-        when(grokProvider.isAvailable()).thenReturn(false);
-
         AssistantInteractionResponse response = service.interact(
                 "restaurante-demo", "valid-cookie",
                 new AssistantInteractionRequest("Quero uma massa", null, null)
