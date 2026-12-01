@@ -75,7 +75,7 @@ export const DASHBOARD_MODULES: DashboardModule[] = [
     ]
   },
   {
-    id: 'metricas-ia', label: 'Métricas da IA', icon: 'chart-no-axes-combined', group: 'Experiência', path: 'metricas-ia', status: 'available',
+    id: 'metricas-ia', label: 'Métricas da IA', icon: 'layers', group: 'Experiência', path: 'metricas-ia', status: 'available',
     title: 'Métricas do assistente', subtitle: 'Acompanhe o uso, os limites e o desempenho do assistente de IA.',
     summary: 'Indicadores agregados de interações, tokens, custo estimado, latência e falhas.',
     benefit: 'Transparência sobre consumo e saúde operacional do assistente.',
