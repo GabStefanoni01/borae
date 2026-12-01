@@ -79,6 +79,10 @@ class RestaurantAuditPostgresIntegrationTest {
         assertEquals(List.of("PROFILE_UPDATED"), eventTypes);
         assertEquals(ACTOR_ID, jdbc.queryForObject(
                 "SELECT actor_user_id FROM restaurant_audit_event WHERE id = ?", UUID.class, eventA));
+        assertEquals("Audit Actor", jdbc.queryForObject(
+                "SELECT actor_name FROM restaurant_audit_event WHERE id = ?", String.class, eventA));
+        assertEquals("MANAGER", jdbc.queryForObject(
+                "SELECT actor_role FROM restaurant_audit_event WHERE id = ?", String.class, eventA));
         assertEquals("Campos alterados: phone", jdbc.queryForObject(
                 "SELECT summary FROM restaurant_audit_event WHERE id = ?", String.class, eventA));
         assertEquals(1, jdbc.queryForObject(
@@ -96,10 +100,11 @@ class RestaurantAuditPostgresIntegrationTest {
         for (int index = 0; index < 105; index++) {
             jdbc.update("""
                     INSERT INTO restaurant_audit_event
-                        (id, restaurant_id, actor_user_id, event_type, summary, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """, UUID.randomUUID(), RESTAURANT_A_ID, ACTOR_ID, "PROFILE_UPDATED",
-                    "Campos alterados: name", java.sql.Timestamp.from(Instant.now().plusSeconds(index)));
+                        (id, restaurant_id, actor_user_id, actor_name, actor_role, event_type, summary, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), RESTAURANT_A_ID, ACTOR_ID, "Audit Actor", "MANAGER",
+                    "PROFILE_UPDATED", "Campos alterados: name",
+                    java.sql.Timestamp.from(Instant.now().plusSeconds(index)));
         }
 
         Integer newestEvents = jdbc.queryForObject("""
@@ -118,13 +123,18 @@ class RestaurantAuditPostgresIntegrationTest {
                 WHERE schemaname = current_schema()
                   AND indexname = 'idx_restaurant_audit_event_restaurant_created'
                 """, Integer.class) > 0);
+        assertTrue(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM pg_indexes
+                WHERE schemaname = current_schema()
+                  AND indexname = 'idx_restaurant_audit_event_restaurant_created_id'
+                """, Integer.class) > 0);
     }
 
     private void insertEvent(UUID id, UUID restaurantId, String eventType, String summary) {
         jdbc.update("""
                 INSERT INTO restaurant_audit_event
-                    (id, restaurant_id, actor_user_id, event_type, summary, subject_id)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """, id, restaurantId, ACTOR_ID, eventType, summary, null);
+                    (id, restaurant_id, actor_user_id, actor_name, actor_role, event_type, summary, subject_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, id, restaurantId, ACTOR_ID, "Audit Actor", "MANAGER", eventType, summary, null);
     }
 }

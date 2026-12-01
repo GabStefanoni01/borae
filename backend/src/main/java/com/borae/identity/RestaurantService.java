@@ -190,9 +190,9 @@ public class RestaurantService {
     }
 
     @Transactional(readOnly = true)
-    public List<RestaurantAuditEventResponse> getAudit(UUID restaurantId, UserAccount actor) {
+    public RestaurantAuditPageResponse getAudit(UUID restaurantId, UserAccount actor, int page, int size) {
         findActiveRestaurant(restaurantId);
-        return auditService.list(restaurantId, actor);
+        return auditService.list(restaurantId, actor, page, size);
     }
 
     @Transactional(readOnly = true)
