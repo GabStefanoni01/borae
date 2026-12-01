@@ -76,6 +76,7 @@ export class AuditPage {
   protected readonly totalElements = signal(0);
   protected readonly hasNext = signal(false);
   protected readonly hasPrevious = signal(false);
+  private requestSequence = 0;
 
   constructor() {
     effect(() => {
@@ -95,8 +96,10 @@ export class AuditPage {
     if (!id || page < 0) return;
     this.loading.set(true);
     this.error.set('');
+    const requestSequence = ++this.requestSequence;
     this.api.getAudit(id, page, AUDIT_PAGE_SIZE).subscribe({
       next: result => {
+        if (requestSequence !== this.requestSequence) return;
         this.events.set(result.content);
         this.page.set(result.page);
         this.totalPages.set(result.totalPages);
@@ -105,7 +108,11 @@ export class AuditPage {
         this.hasPrevious.set(result.hasPrevious);
         this.loading.set(false);
       },
-      error: error => { this.error.set(profileErrorMessage(error, 'load')); this.loading.set(false); }
+      error: error => {
+        if (requestSequence !== this.requestSequence) return;
+        this.error.set(profileErrorMessage(error, 'load'));
+        this.loading.set(false);
+      }
     });
   }
 
