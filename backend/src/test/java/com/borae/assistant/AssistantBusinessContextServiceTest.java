@@ -75,7 +75,7 @@ class AssistantBusinessContextServiceTest {
         assertEquals("Parmegiana", actual.name());
         assertEquals(3290L, actual.priceInCents());
         assertEquals(List.of("frango", "queijo", "tomate"), actual.ingredients());
-        verifyNoMoreInteractions(businessHours);
+        verify(businessHours).findAllByRestaurant_IdOrderByDayOfWeekAscPositionAsc(restaurantId);
     }
 
     @Test
