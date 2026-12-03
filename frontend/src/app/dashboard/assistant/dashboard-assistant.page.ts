@@ -95,7 +95,7 @@ interface CommercialDetailsPreview { productId: string; productName: string; cur
           @if (commercialError()) { <p class="ai-error" role="alert">{{ commercialError() }}</p> }
           @if (commercialSuccess()) { <p class="ai-action-success" role="status">{{ commercialSuccess() }}</p> }
         </section>
-        <p class="ai-disclaimer">O copiloto consulta os dados cadastrados do perfil, cardápios, produtos e horários. As ações disponíveis são limitadas à disponibilidade de produtos e exigem prévia e confirmação; ainda não acessa vendas ou pedidos. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
+        <p class="ai-disclaimer">O copiloto consulta os dados cadastrados do perfil, cardápios, produtos e horários. As ações disponíveis permitem alterar disponibilidade, preço e descrição de produtos, sempre com prévia e confirmação; ainda não acessa vendas ou pedidos. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
       </section>
     } @else {
       <div class="d-card"><p class="d-card-text">Selecione ou cadastre um restaurante para utilizar o copiloto.</p></div>
