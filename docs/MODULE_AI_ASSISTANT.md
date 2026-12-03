@@ -1,6 +1,6 @@
 # Especificação de módulo — Assistente gastronômico
 
-**Status:** assistente público no cardápio e copiloto autenticado no dashboard. O copiloto oferece orientação consultiva contextualizada com o perfil do restaurante; nesta primeira entrega não executa mutações nem consulta dados de vendas/pedidos que ainda não possuem API. A tela de métricas apresenta indicadores agregados dos dois fluxos. O único provedor aprovado é **Gemini Flash-Lite**; Grok/xAI permanece desativado e qualquer tentativa de habilitar fallback deve falhar na inicialização. Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos do Google.
+**Status:** assistente público no cardápio e copiloto autenticado no dashboard. O copiloto oferece orientação consultiva contextualizada com o perfil, cardápios, categorias, produtos, preços cadastrados, ingredientes, adicionais, disponibilidade e horários do restaurante. Nesta etapa não executa mutações nem consulta dados de vendas/pedidos, pois esses módulos ainda não possuem APIs implementadas. A tela de métricas apresenta indicadores agregados dos dois fluxos. O único provedor aprovado é **Gemini Flash-Lite**; Grok/xAI permanece desativado e qualquer tentativa de habilitar fallback deve falhar na inicialização. Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos do Google.
 
 ## Provedor e arquitetura de integração — D-10
 
@@ -119,7 +119,8 @@ Consulte [Decisões comerciais e operacionais](DECISIONS_COMMERCIAL_AND_OPERATIO
 
 - Endpoints autenticados: `POST /api/v1/restaurants/{restaurantId}/assistant/dashboard/interactions` e `GET /api/v1/restaurants/{restaurantId}/assistant/dashboard/metrics`.
 - Somente OWNER e MANAGER ativos do restaurante podem acessar os endpoints; o vínculo é revalidado no backend em cada chamada.
-- O contexto enviado ao Gemini é limitado ao perfil do restaurante selecionado. A mensagem do usuário não é persistida.
+- O contexto enviado ao Gemini é montado em transação somente leitura e limitado ao restaurante selecionado; inclui cardápios/categorias e até 80 produtos ativos com ingredientes e adicionais, além de horários. Produtos arquivados são excluídos; rascunhos e categorias inativas são identificados como tais.
+- Quando houver mais de 80 produtos ativos, o contexto sinaliza truncamento para o modelo não alegar análise completa. A mensagem do usuário não é persistida.
 - A cota diária de 100 interações por restaurante é compartilhada com o assistente público.
 - A primeira versão é consultiva: não executa alterações no cardápio, pedidos, preços, equipe ou configurações. Não inventa dados operacionais ausentes.
 - Métricas: interações, consumo diário, tokens, custo estimado em USD (quando os preços estiverem configurados), latência média, erros e série diária.
