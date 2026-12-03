@@ -40,12 +40,16 @@ class AssistantCatalogActionServiceTest {
         product = new MenuProduct(category, "X-Burger", null, 2590L, 0, List.of("Pão", "Carne"), List.of());
         when(memberships.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurant.getId()))
                 .thenReturn(Optional.of(new RestaurantMembership(owner, restaurant, RestaurantRole.OWNER)));
+    }
+
+    private void stubProductLookup() {
         when(menus.findAllByRestaurant_IdOrderByDisplayOrderAscNameAsc(restaurant.getId())).thenReturn(List.of(menu));
         when(products.findAllByMenuIdOrderByCategoryAndDisplayOrder(menu.getId())).thenReturn(List.of(product));
     }
 
     @Test
     void previewDoesNotMutateProduct() {
+        stubProductLookup();
         var preview = service.preview(restaurant.getId(), " x-burger ", ProductAvailability.UNAVAILABLE, owner);
         assertEquals(ProductAvailability.AVAILABLE, preview.currentAvailability());
         assertEquals(ProductAvailability.UNAVAILABLE, preview.requestedAvailability());
@@ -55,6 +59,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void explicitConfirmationChangesAvailabilityAndAuditsActor() {
+        stubProductLookup();
         var result = service.confirm(restaurant.getId(), "X-Burger", ProductAvailability.AVAILABLE,
                 ProductAvailability.UNAVAILABLE, owner);
         assertEquals(ProductAvailability.UNAVAILABLE, product.getAvailability());
@@ -65,6 +70,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void stalePreviewIsRejectedWithoutMutation() {
+        stubProductLookup();
         product.changeAvailability(ProductAvailability.UNAVAILABLE);
         assertThrows(ResponseStatusException.class, () -> service.confirm(restaurant.getId(), "X-Burger",
                 ProductAvailability.AVAILABLE, ProductAvailability.AVAILABLE, owner));
@@ -74,6 +80,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void ambiguousProductNameRequiresDisambiguation() {
+        stubProductLookup();
         MenuCategory otherCategory = new MenuCategory(menu, "Combos", null, 1);
         MenuProduct duplicate = new MenuProduct(otherCategory, "X-Burger", null, 2990L, 0, List.of(), List.of());
         when(products.findAllByMenuIdOrderByCategoryAndDisplayOrder(menu.getId())).thenReturn(List.of(product, duplicate));
@@ -83,6 +90,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void commercialDetailsPreviewDoesNotMutateProduct() {
+        stubProductLookup();
         var preview = service.previewCommercialDetails(restaurant.getId(), "X-Burger", 3190L,
                 "Hambúrguer artesanal", owner);
         assertEquals(2590L, preview.currentPriceInCents());
@@ -96,6 +104,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void commercialDetailsConfirmationUpdatesOnlyPriceAndDescriptionAndAudits() {
+        stubProductLookup();
         var result = service.confirmCommercialDetails(restaurant.getId(), "X-Burger", 2590L, null,
                 3190L, "Hambúrguer artesanal", owner);
         assertEquals(3190L, product.getPriceInCents());
@@ -109,6 +118,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void commercialDetailsConfirmationRejectsStalePreview() {
+        stubProductLookup();
         var preview = service.previewCommercialDetails(restaurant.getId(), "X-Burger", 3190L,
                 "Nova descrição", owner);
         product.update(category, "X-Burger", "Descrição alterada por outra pessoa", 2790L,
