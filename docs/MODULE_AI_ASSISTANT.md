@@ -125,3 +125,14 @@ Consulte [Decisões comerciais e operacionais](DECISIONS_COMMERCIAL_AND_OPERATIO
 - A primeira versão é consultiva: não executa alterações no cardápio, pedidos, preços, equipe ou configurações. Não inventa dados operacionais ausentes.
 - Métricas: interações, consumo diário, tokens, custo estimado em USD (quando os preços estiverem configurados), latência média, erros e série diária.
 - A tela não exibe conversas ou dados pessoais de consumidores.
+
+
+## Ações administrativas assistidas — primeira operação permitida
+
+O dashboard oferece um fluxo separado do chat para alterar a disponibilidade de um produto:
+1. O proprietário/gerente informa o nome exato do produto e o estado desejado.
+2. O backend procura o produto somente nos cardápios do restaurante autorizado e retorna uma prévia com estado atual e pretendido.
+3. A interface exige uma segunda ação explícita de confirmação.
+4. O backend revalida associação e papel OWNER/MANAGER, confirma que o estado atual ainda corresponde ao da prévia, rejeita produtos/cardápios arquivados e registra evento de auditoria.
+
+A IA não chama ferramentas administrativas nem executa comandos livres. Esta primeira ação não altera preço, descrição, ingredientes, adicionais, categorias, pedidos, estoque ou dados financeiros. Nomes duplicados são rejeitados para evitar alteração do item errado. Se o estado mudar entre prévia e confirmação, a operação é recusada e uma nova prévia é necessária.
