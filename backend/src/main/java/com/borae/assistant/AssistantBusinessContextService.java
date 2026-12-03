@@ -57,12 +57,12 @@ public class AssistantBusinessContextService {
             for (MenuCategory category : categories.findAllByMenu_IdOrderByDisplayOrderAscNameAsc(menu.getId())) {
                 List<MenuProduct> categoryProducts =
                         products.findAllByCategory_IdOrderByDisplayOrderAscNameAsc(category.getId());
-                totalProducts += categoryProducts.size();
+                List<MenuProduct> activeProducts = categoryProducts.stream()
+                        .filter(product -> !product.getLifecycleStatus().name().equals("ARCHIVED"))
+                        .toList();
+                totalProducts += activeProducts.size();
                 List<ProductContext> productContexts = new ArrayList<>();
-                for (MenuProduct product : categoryProducts) {
-                    if (product.getLifecycleStatus().name().equals("ARCHIVED")) {
-                        continue;
-                    }
+                for (MenuProduct product : activeProducts) {
                     if (product.getAvailability().name().equals("UNAVAILABLE")) {
                         unavailableProducts++;
                     }
@@ -83,7 +83,7 @@ public class AssistantBusinessContextService {
                     includedProducts++;
                 }
                 categoryContexts.add(new CategoryContext(
-                        text(category.getName(), 120), category.isActive(), categoryProducts.size(),
+                        text(category.getName(), 120), category.isActive(), activeProducts.size(),
                         List.copyOf(productContexts)
                 ));
             }
