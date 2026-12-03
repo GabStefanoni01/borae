@@ -8,6 +8,7 @@ import { PageHeaderComponent } from '../ui/ui.components';
 
 interface ChatMessage { role: 'assistant' | 'user'; text: string; }
 interface AvailabilityPreview { productId: string; productName: string; priceInCents: number; currentAvailability: 'AVAILABLE' | 'UNAVAILABLE'; requestedAvailability: 'AVAILABLE' | 'UNAVAILABLE'; alreadyInRequestedState: boolean; }
+interface CommercialDetailsPreview { productId: string; productName: string; currentPriceInCents: number; currentDescription: string | null; requestedPriceInCents: number; requestedDescription: string | null; }
 
 @Component({
   selector: 'bo-dashboard-assistant-page',
@@ -73,6 +74,27 @@ interface AvailabilityPreview { productId: string; productName: string; priceInC
           @if (actionError()) { <p class="ai-error" role="alert">{{ actionError() }}</p> }
           @if (actionSuccess()) { <p class="ai-action-success" role="status">{{ actionSuccess() }}</p> }
         </section>
+        <section class="ai-actions">
+          <h3>Editar preço e descrição</h3>
+          <p>Informe o nome exato do produto, o novo preço em reais e a descrição desejada. Nada será salvo antes da confirmação.</p>
+          <form class="ai-action-form" (ngSubmit)="previewCommercialDetails()">
+            <input name="commercialProductName" [(ngModel)]="commercialProductName" maxlength="160" placeholder="Nome exato do produto" aria-label="Produto para edição" required />
+            <input name="commercialPrice" [(ngModel)]="commercialPrice" type="number" min="0" step="0.01" placeholder="Novo preço (R$)" aria-label="Novo preço em reais" required />
+            <textarea name="commercialDescription" [(ngModel)]="commercialDescription" maxlength="1000" rows="2" placeholder="Nova descrição (opcional)" aria-label="Nova descrição"></textarea>
+            <button class="d-btn" type="submit" [disabled]="commercialBusy() || !commercialProductName.trim() || commercialPrice === '' || !isValidPrice(commercialPrice)">Gerar prévia</button>
+          </form>
+          @if (commercialPreview(); as preview) {
+            <div class="ai-action-preview">
+              <strong>{{ preview.productName }}</strong>
+              <span>Preço: {{ formatPrice(preview.currentPriceInCents) }} → {{ formatPrice(preview.requestedPriceInCents) }}</span>
+              <p>Descrição atual: {{ preview.currentDescription || 'Sem descrição' }}</p>
+              <p>Nova descrição: {{ preview.requestedDescription || 'Sem descrição' }}</p>
+              <button class="d-btn d-btn-primary" type="button" [disabled]="commercialBusy() || !commercialHasChanges(preview)" (click)="confirmCommercialDetails()">Confirmar edição</button>
+            </div>
+          }
+          @if (commercialError()) { <p class="ai-error" role="alert">{{ commercialError() }}</p> }
+          @if (commercialSuccess()) { <p class="ai-action-success" role="status">{{ commercialSuccess() }}</p> }
+        </section>
         <p class="ai-disclaimer">O copiloto consulta os dados cadastrados do perfil, cardápios, produtos e horários. As ações disponíveis são limitadas à disponibilidade de produtos e exigem prévia e confirmação; ainda não acessa vendas ou pedidos. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
       </section>
     } @else {
@@ -95,6 +117,7 @@ interface AvailabilityPreview { productId: string; productName: string; priceInC
     .ai-actions{padding:18px 20px;border-top:1px solid var(--d-border);background:var(--d-surface)}.ai-actions h3{margin:0 0 5px;color:var(--d-ink);font-size:14px}.ai-actions>p{margin:0 0 12px;color:var(--d-muted);font-size:12px;line-height:1.5}
     .ai-action-form{display:flex;flex-wrap:wrap;gap:8px}.ai-action-form input,.ai-action-form select{min-width:160px;flex:1;border:1px solid var(--d-border);border-radius:10px;padding:10px;background:var(--d-surface);color:var(--d-ink);font:inherit;font-size:13px}
     .ai-action-preview{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px solid var(--d-border);border-radius:12px;background:var(--d-cream);font-size:12px}.ai-action-preview strong{color:var(--d-ink)}.ai-action-preview span{color:var(--d-ink-2)}.ai-action-preview p{flex-basis:100%;margin:0;color:var(--d-muted)}.ai-action-success{color:var(--d-success,#16803c);font-size:12px}
+    .ai-action-form textarea{flex-basis:100%;resize:vertical;min-height:54px;border:1px solid var(--d-border);border-radius:10px;padding:10px;background:var(--d-surface);color:var(--d-ink);font:inherit;font-size:13px}
     .ai-disclaimer{margin:0;padding:0 20px 16px;color:var(--d-muted);font-size:11px;line-height:1.5}
     @media(max-width:600px){.ai-model{display:none}.ai-chat{min-height:300px;padding:14px}.ai-composer{padding:12px}.ai-message{max-width:96%}}
   `]
@@ -114,6 +137,13 @@ export class DashboardAssistantPage {
   protected readonly actionBusy = signal(false);
   protected readonly actionError = signal('');
   protected readonly actionSuccess = signal('');
+  protected commercialProductName = '';
+  protected commercialPrice = '';
+  protected commercialDescription = '';
+  protected readonly commercialPreview = signal<CommercialDetailsPreview | null>(null);
+  protected readonly commercialBusy = signal(false);
+  protected readonly commercialError = signal('');
+  protected readonly commercialSuccess = signal('');
   protected readonly restaurantId = computed(() => this.ctx.selected()?.restaurantId ?? null);
 
   protected availabilityLabel(value: 'AVAILABLE' | 'UNAVAILABLE'): string {
@@ -156,6 +186,70 @@ export class DashboardAssistantPage {
         this.actionBusy.set(false);
       },
       error: err => { this.actionError.set(err?.error?.message ?? 'A alteração não foi confirmada. Gere uma nova prévia.'); this.actionBusy.set(false); }
+    });
+  }
+
+  protected isValidPrice(value: string): boolean {
+    const amount = Number(value);
+    return Number.isFinite(amount) && amount >= 0 && Math.round(amount * 100) <= Number.MAX_SAFE_INTEGER;
+  }
+
+  protected formatPrice(cents: number): string {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+  }
+
+  protected commercialHasChanges(preview: CommercialDetailsPreview): boolean {
+    return preview.currentPriceInCents !== preview.requestedPriceInCents
+      || (preview.currentDescription ?? '') !== (preview.requestedDescription ?? '');
+  }
+
+  protected previewCommercialDetails(): void {
+    const restaurantId = this.restaurantId();
+    const productName = this.commercialProductName.trim();
+    if (!restaurantId || !productName || !this.isValidPrice(this.commercialPrice) || this.commercialBusy()) return;
+    const requestedPriceInCents = Math.round(Number(this.commercialPrice) * 100);
+    this.commercialBusy.set(true);
+    this.commercialError.set('');
+    this.commercialSuccess.set('');
+    this.commercialPreview.set(null);
+    this.http.post<CommercialDetailsPreview>(
+      API_URL + '/api/v1/restaurants/' + restaurantId + '/assistant/dashboard/actions/product-commercial-details/preview',
+      { productName, requestedPriceInCents, requestedDescription: this.commercialDescription }
+    ).subscribe({
+      next: preview => { this.commercialPreview.set(preview); this.commercialBusy.set(false); },
+      error: err => { this.commercialError.set(err?.error?.message ?? 'Não foi possível gerar a prévia.'); this.commercialBusy.set(false); }
+    });
+  }
+
+  protected confirmCommercialDetails(): void {
+    const restaurantId = this.restaurantId();
+    const preview = this.commercialPreview();
+    if (!restaurantId || !preview || !this.commercialHasChanges(preview) || this.commercialBusy()) return;
+    this.commercialBusy.set(true);
+    this.commercialError.set('');
+    this.commercialSuccess.set('');
+    this.http.post<CommercialDetailsPreview>(
+      API_URL + '/api/v1/restaurants/' + restaurantId + '/assistant/dashboard/actions/product-commercial-details/confirm',
+      {
+        productName: preview.productName,
+        expectedPriceInCents: preview.currentPriceInCents,
+        expectedDescription: preview.currentDescription,
+        requestedPriceInCents: preview.requestedPriceInCents,
+        requestedDescription: preview.requestedDescription
+      }
+    ).subscribe({
+      next: result => {
+        this.commercialPreview.set(null);
+        this.commercialProductName = '';
+        this.commercialPrice = '';
+        this.commercialDescription = '';
+        this.commercialSuccess.set(result.productName + ': preço e descrição atualizados.');
+        this.commercialBusy.set(false);
+      },
+      error: err => {
+        this.commercialError.set(err?.error?.message ?? 'Os dados mudaram desde a prévia. Gere uma nova prévia.');
+        this.commercialBusy.set(false);
+      }
     });
   }
 
