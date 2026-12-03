@@ -82,6 +82,54 @@ class AssistantCatalogActionServiceTest {
     }
 
     @Test
+    void commercialDetailsPreviewDoesNotMutateProduct() {
+        var preview = service.previewCommercialDetails(restaurant.getId(), "X-Burger", 3190L,
+                "Hambúrguer artesanal", owner);
+        assertEquals(2590L, preview.currentPriceInCents());
+        assertEquals(3190L, preview.requestedPriceInCents());
+        assertNull(preview.currentDescription());
+        assertEquals("Hambúrguer artesanal", preview.requestedDescription());
+        assertEquals(2590L, product.getPriceInCents());
+        assertNull(product.getDescription());
+        verify(audit, never()).record(any(), any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void commercialDetailsConfirmationUpdatesOnlyPriceAndDescriptionAndAudits() {
+        var result = service.confirmCommercialDetails(restaurant.getId(), "X-Burger", 2590L, null,
+                3190L, "Hambúrguer artesanal", owner);
+        assertEquals(3190L, product.getPriceInCents());
+        assertEquals("Hambúrguer artesanal", product.getDescription());
+        assertEquals(List.of("Pão", "Carne"), product.getIngredients());
+        assertEquals(ProductAvailability.AVAILABLE, product.getAvailability());
+        assertEquals(3190L, result.requestedPriceInCents());
+        verify(audit).record(eq(restaurant.getId()), eq(owner), eq("ASSISTANT_PRODUCT_COMMERCIAL_DETAILS_CHANGED"),
+                contains("X-Burger"), eq(product.getId()));
+    }
+
+    @Test
+    void commercialDetailsConfirmationRejectsStalePreview() {
+        var preview = service.previewCommercialDetails(restaurant.getId(), "X-Burger", 3190L,
+                "Nova descrição", owner);
+        product.update(category, "X-Burger", "Descrição alterada por outra pessoa", 2790L,
+                0, List.of("Pão", "Carne"), List.of());
+        assertThrows(ResponseStatusException.class, () -> service.confirmCommercialDetails(restaurant.getId(),
+                preview.productName(), preview.currentPriceInCents(), preview.currentDescription(),
+                preview.requestedPriceInCents(), preview.requestedDescription(), owner));
+        assertEquals(2790L, product.getPriceInCents());
+        assertEquals("Descrição alterada por outra pessoa", product.getDescription());
+        verify(audit, never()).record(any(), any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void commercialDetailsRejectNegativePriceAndOversizedDescription() {
+        assertThrows(ResponseStatusException.class, () -> service.previewCommercialDetails(restaurant.getId(),
+                "X-Burger", -1L, null, owner));
+        assertThrows(ResponseStatusException.class, () -> service.previewCommercialDetails(restaurant.getId(),
+                "X-Burger", 1000L, "x".repeat(1001), owner));
+    }
+
+    @Test
     void staffCannotPreviewOrConfirmActions() {
         when(memberships.findByUser_IdAndRestaurant_IdAndActiveTrue(owner.getId(), restaurant.getId()))
                 .thenReturn(Optional.of(new RestaurantMembership(owner, restaurant, RestaurantRole.STAFF)));
