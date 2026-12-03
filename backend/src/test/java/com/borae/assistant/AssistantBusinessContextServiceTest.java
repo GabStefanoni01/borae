@@ -98,11 +98,13 @@ class AssistantBusinessContextServiceTest {
         List<MenuProduct> manyProducts = java.util.stream.IntStream.range(0, 100)
                 .mapToObj(index -> {
                     MenuProduct product = mock(MenuProduct.class);
-                    when(product.getName()).thenReturn("Produto " + index);
                     when(product.getAvailability()).thenReturn(ProductAvailability.AVAILABLE);
                     when(product.getLifecycleStatus()).thenReturn(ProductLifecycleStatus.ACTIVE);
-                    when(product.getIngredients()).thenReturn(List.of());
-                    when(product.getAddons()).thenReturn(List.of());
+                    if (index < 80) {
+                        when(product.getName()).thenReturn("Produto " + index);
+                        when(product.getIngredients()).thenReturn(List.of());
+                        when(product.getAddons()).thenReturn(List.of());
+                    }
                     return product;
                 }).toList();
 
