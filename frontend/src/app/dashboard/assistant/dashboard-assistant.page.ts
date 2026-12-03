@@ -7,6 +7,7 @@ import { RestaurantContext } from '../restaurant-context.service';
 import { PageHeaderComponent } from '../ui/ui.components';
 
 interface ChatMessage { role: 'assistant' | 'user'; text: string; }
+interface AvailabilityPreview { productId: string; productName: string; priceInCents: number; currentAvailability: 'AVAILABLE' | 'UNAVAILABLE'; requestedAvailability: 'AVAILABLE' | 'UNAVAILABLE'; alreadyInRequestedState: boolean; }
 
 @Component({
   selector: 'bo-dashboard-assistant-page',
@@ -50,6 +51,28 @@ interface ChatMessage { role: 'assistant' | 'user'; text: string; }
             <bo-icon name="arrow-right" [size]="17" /> Enviar
           </button>
         </form>
+        <section class="ai-actions">
+          <h3>Ações do cardápio</h3>
+          <p>Prepare uma alteração de disponibilidade e revise os dados antes de confirmar. O copiloto não altera nada automaticamente.</p>
+          <form class="ai-action-form" (ngSubmit)="previewAvailability()">
+            <input name="productName" [(ngModel)]="actionProductName" maxlength="160" placeholder="Nome exato do produto" aria-label="Nome exato do produto" required />
+            <select name="targetAvailability" [(ngModel)]="actionTargetAvailability" aria-label="Nova disponibilidade">
+              <option value="UNAVAILABLE">Marcar indisponível</option>
+              <option value="AVAILABLE">Marcar disponível</option>
+            </select>
+            <button class="d-btn" type="submit" [disabled]="actionBusy() || !actionProductName.trim()">Gerar prévia</button>
+          </form>
+          @if (actionPreview(); as preview) {
+            <div class="ai-action-preview">
+              <strong>{{ preview.productName }}</strong>
+              <span>De {{ availabilityLabel(preview.currentAvailability) }} para {{ availabilityLabel(preview.requestedAvailability) }}</span>
+              @if (preview.alreadyInRequestedState) { <p>O produto já está nesse estado. Nenhuma alteração é necessária.</p> }
+              @else { <p>Confirme somente se essa alteração estiver correta.</p><button class="d-btn d-btn-primary" type="button" [disabled]="actionBusy()" (click)="confirmAvailability()">Confirmar alteração</button> }
+            </div>
+          }
+          @if (actionError()) { <p class="ai-error" role="alert">{{ actionError() }}</p> }
+          @if (actionSuccess()) { <p class="ai-action-success" role="status">{{ actionSuccess() }}</p> }
+        </section>
         <p class="ai-disclaimer">O copiloto consulta os dados cadastrados do perfil, cardápios, produtos e horários. Nesta versão ainda não altera dados do sistema nem acessa vendas ou pedidos. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
       </section>
     } @else {
@@ -69,6 +92,9 @@ interface ChatMessage { role: 'assistant' | 'user'; text: string; }
     .ai-thinking{color:var(--d-muted)!important;font-style:italic}.ai-error{color:var(--d-danger,#b42318);font-size:13px}
     .ai-suggestions{display:flex;flex-wrap:wrap;gap:8px;margin-left:42px}.ai-suggestions button{border:1px solid var(--d-border);border-radius:20px;padding:8px 12px;background:var(--d-surface);color:var(--d-ink-2);cursor:pointer;font-size:12px}
     .ai-composer{display:flex;align-items:flex-end;gap:10px;padding:14px 18px;border-top:1px solid var(--d-border)}.ai-composer textarea{flex:1;resize:vertical;min-height:48px;max-height:140px;border:1px solid var(--d-border);border-radius:12px;padding:12px;background:var(--d-surface);color:var(--d-ink);font:inherit}
+    .ai-actions{padding:18px 20px;border-top:1px solid var(--d-border);background:var(--d-surface)}.ai-actions h3{margin:0 0 5px;color:var(--d-ink);font-size:14px}.ai-actions>p{margin:0 0 12px;color:var(--d-muted);font-size:12px;line-height:1.5}
+    .ai-action-form{display:flex;flex-wrap:wrap;gap:8px}.ai-action-form input,.ai-action-form select{min-width:160px;flex:1;border:1px solid var(--d-border);border-radius:10px;padding:10px;background:var(--d-surface);color:var(--d-ink);font:inherit;font-size:13px}
+    .ai-action-preview{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding:12px;border:1px solid var(--d-border);border-radius:12px;background:var(--d-cream);font-size:12px}.ai-action-preview strong{color:var(--d-ink)}.ai-action-preview span{color:var(--d-ink-2)}.ai-action-preview p{flex-basis:100%;margin:0;color:var(--d-muted)}.ai-action-success{color:var(--d-success,#16803c);font-size:12px}
     .ai-disclaimer{margin:0;padding:0 20px 16px;color:var(--d-muted);font-size:11px;line-height:1.5}
     @media(max-width:600px){.ai-model{display:none}.ai-chat{min-height:300px;padding:14px}.ai-composer{padding:12px}.ai-message{max-width:96%}}
   `]
@@ -82,7 +108,56 @@ export class DashboardAssistantPage {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected draft = '';
+  protected actionProductName = '';
+  protected actionTargetAvailability: 'AVAILABLE' | 'UNAVAILABLE' = 'UNAVAILABLE';
+  protected readonly actionPreview = signal<AvailabilityPreview | null>(null);
+  protected readonly actionBusy = signal(false);
+  protected readonly actionError = signal('');
+  protected readonly actionSuccess = signal('');
   protected readonly restaurantId = computed(() => this.ctx.selected()?.restaurantId ?? null);
+
+  protected availabilityLabel(value: 'AVAILABLE' | 'UNAVAILABLE'): string {
+    return value === 'AVAILABLE' ? 'Disponível' : 'Indisponível';
+  }
+
+  protected previewAvailability(): void {
+    const restaurantId = this.restaurantId();
+    const productName = this.actionProductName.trim();
+    if (!restaurantId || !productName || this.actionBusy()) return;
+    this.actionBusy.set(true);
+    this.actionError.set('');
+    this.actionSuccess.set('');
+    this.actionPreview.set(null);
+    this.http.post<AvailabilityPreview>(
+      API_URL + '/api/v1/restaurants/' + restaurantId + '/assistant/dashboard/actions/product-availability/preview',
+      { productName, targetAvailability: this.actionTargetAvailability }
+    ).subscribe({
+      next: preview => { this.actionPreview.set(preview); this.actionBusy.set(false); },
+      error: err => { this.actionError.set(err?.error?.message ?? 'Não foi possível gerar a prévia.'); this.actionBusy.set(false); }
+    });
+  }
+
+  protected confirmAvailability(): void {
+    const restaurantId = this.restaurantId();
+    const preview = this.actionPreview();
+    if (!restaurantId || !preview || preview.alreadyInRequestedState || this.actionBusy()) return;
+    this.actionBusy.set(true);
+    this.actionError.set('');
+    this.actionSuccess.set('');
+    this.http.post<AvailabilityPreview>(
+      API_URL + '/api/v1/restaurants/' + restaurantId + '/assistant/dashboard/actions/product-availability/confirm',
+      { productName: preview.productName, expectedCurrentAvailability: preview.currentAvailability,
+        targetAvailability: preview.requestedAvailability }
+    ).subscribe({
+      next: result => {
+        this.actionPreview.set(null);
+        this.actionProductName = '';
+        this.actionSuccess.set(result.productName + ': disponibilidade atualizada para ' + this.availabilityLabel(result.requestedAvailability).toLowerCase() + '.');
+        this.actionBusy.set(false);
+      },
+      error: err => { this.actionError.set(err?.error?.message ?? 'A alteração não foi confirmada. Gere uma nova prévia.'); this.actionBusy.set(false); }
+    });
+  }
 
   protected useSuggestion(value: string): void { this.draft = value; this.send(); }
 
