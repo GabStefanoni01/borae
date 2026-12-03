@@ -59,6 +59,65 @@ public class AssistantCatalogActionService {
                 expectedCurrent, target, false);
     }
 
+    @Transactional(readOnly = true)
+    public CommercialDetailsPreview previewCommercialDetails(UUID restaurantId, String productName,
+                                                              long requestedPriceInCents, String requestedDescription,
+                                                              UserAccount actor) {
+        requireManager(restaurantId, actor);
+        validateCommercialInput(requestedPriceInCents, requestedDescription);
+        MenuProduct product = findUniqueProduct(restaurantId, productName);
+        validateEditable(product);
+        return commercialPreview(product, requestedPriceInCents, normalizeDescription(requestedDescription));
+    }
+
+    @Transactional
+    public CommercialDetailsPreview confirmCommercialDetails(UUID restaurantId, String productName,
+                                                              long expectedPriceInCents, String expectedDescription,
+                                                              long requestedPriceInCents, String requestedDescription,
+                                                              UserAccount actor) {
+        requireManager(restaurantId, actor);
+        validateCommercialInput(expectedPriceInCents, expectedDescription);
+        validateCommercialInput(requestedPriceInCents, requestedDescription);
+        MenuProduct product = findUniqueProduct(restaurantId, productName);
+        validateEditable(product);
+        String currentDescription = normalizeDescription(product.getDescription());
+        String expectedNormalizedDescription = normalizeDescription(expectedDescription);
+        if (product.getPriceInCents() != expectedPriceInCents
+                || !Objects.equals(currentDescription, expectedNormalizedDescription)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Preço ou descrição mudaram desde a prévia. Gere uma nova prévia antes de confirmar.");
+        }
+        String nextDescription = normalizeDescription(requestedDescription);
+        if (product.getPriceInCents() == requestedPriceInCents
+                && Objects.equals(currentDescription, nextDescription)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Nenhuma alteração foi solicitada.");
+        }
+        long oldPrice = product.getPriceInCents();
+        product.updateCommercialDetails(nextDescription, requestedPriceInCents);
+        audit.record(restaurantId, actor, "ASSISTANT_PRODUCT_COMMERCIAL_DETAILS_CHANGED",
+                "Produto " + product.getName() + ": preço de " + oldPrice + " para " + requestedPriceInCents
+                        + " centavos; descrição atualizada.", product.getId());
+        return commercialPreview(product, requestedPriceInCents, nextDescription);
+    }
+
+    private CommercialDetailsPreview commercialPreview(MenuProduct product, long requestedPrice, String requestedDescription) {
+        return new CommercialDetailsPreview(product.getId(), product.getName(), product.getPriceInCents(),
+                product.getDescription(), requestedPrice, requestedDescription);
+    }
+
+    private void validateCommercialInput(long priceInCents, String description) {
+        if (priceInCents < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O preço não pode ser negativo.");
+        }
+        if (description != null && description.length() > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A descrição deve ter no máximo 1000 caracteres.");
+        }
+    }
+
+    private String normalizeDescription(String description) {
+        return description == null || description.isBlank() ? null : description.trim().replaceAll("\\s+", " ");
+    }
+
     private MenuProduct findUniqueProduct(UUID restaurantId, String name) {
         if (name == null || name.isBlank() || name.trim().length() > 160) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe o nome exato do produto (até 160 caracteres).");
@@ -100,6 +159,10 @@ public class AssistantCatalogActionService {
         return Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "").replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
+
+    public record CommercialDetailsPreview(UUID productId, String productName, long currentPriceInCents,
+                                           String currentDescription, long requestedPriceInCents,
+                                           String requestedDescription) {}
 
     public record AvailabilityPreview(UUID productId, String productName, long priceInCents,
                                       ProductAvailability currentAvailability,
