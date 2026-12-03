@@ -137,6 +137,27 @@ public class DashboardAssistantController {
                 request.targetAvailability(), actor);
     }
 
+    @PostMapping("/actions/product-commercial-details/preview")
+    public AssistantCatalogActionService.CommercialDetailsPreview previewCommercialDetails(
+            @PathVariable UUID restaurantId,
+            @Valid @RequestBody ProductCommercialDetailsActionRequest request,
+            Authentication authentication
+    ) {
+        return catalogActions.previewCommercialDetails(restaurantId, request.productName(),
+                request.requestedPriceInCents(), request.requestedDescription(), authenticatedUser(authentication));
+    }
+
+    @PostMapping("/actions/product-commercial-details/confirm")
+    public AssistantCatalogActionService.CommercialDetailsPreview confirmCommercialDetails(
+            @PathVariable UUID restaurantId,
+            @Valid @RequestBody ConfirmProductCommercialDetailsRequest request,
+            Authentication authentication
+    ) {
+        return catalogActions.confirmCommercialDetails(restaurantId, request.productName(),
+                request.expectedPriceInCents(), request.expectedDescription(),
+                request.requestedPriceInCents(), request.requestedDescription(), authenticatedUser(authentication));
+    }
+
     @GetMapping("/metrics")
     public DashboardAssistantMetrics getMetrics(
             @PathVariable UUID restaurantId,
@@ -227,6 +248,20 @@ public class DashboardAssistantController {
             @NotBlank @Size(max = 160) String productName,
             @jakarta.validation.constraints.NotNull com.borae.catalog.ProductAvailability expectedCurrentAvailability,
             @jakarta.validation.constraints.NotNull com.borae.catalog.ProductAvailability targetAvailability
+    ) {}
+
+    public record ProductCommercialDetailsActionRequest(
+            @NotBlank @Size(max = 160) String productName,
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.PositiveOrZero Long requestedPriceInCents,
+            @Size(max = 1000) String requestedDescription
+    ) {}
+
+    public record ConfirmProductCommercialDetailsRequest(
+            @NotBlank @Size(max = 160) String productName,
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.PositiveOrZero Long expectedPriceInCents,
+            @Size(max = 1000) String expectedDescription,
+            @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.PositiveOrZero Long requestedPriceInCents,
+            @Size(max = 1000) String requestedDescription
     ) {}
 
     public record DashboardAssistantRequest(
