@@ -80,7 +80,7 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void ambiguousProductNameRequiresDisambiguation() {
-        stubProductLookup();
+        when(menus.findAllByRestaurant_IdOrderByDisplayOrderAscNameAsc(restaurant.getId())).thenReturn(List.of(menu));
         MenuCategory otherCategory = new MenuCategory(menu, "Combos", null, 1);
         MenuProduct duplicate = new MenuProduct(otherCategory, "X-Burger", null, 2990L, 0, List.of(), List.of());
         when(products.findAllByMenuIdOrderByCategoryAndDisplayOrder(menu.getId())).thenReturn(List.of(product, duplicate));
