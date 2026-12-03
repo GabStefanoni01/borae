@@ -20,7 +20,7 @@ interface ChatMessage { role: 'assistant' | 'user'; text: string; }
       <section class="ai-layout">
         <div class="ai-intro">
           <div class="ai-orb"><bo-icon name="sparkles" [size]="24" /></div>
-          <div><strong>{{ restaurant.restaurantName }}</strong><p>Contexto do restaurante selecionado</p></div>
+          <div><strong>{{ restaurant.restaurantName }}</strong><p>Perfil, cardápios, produtos, ingredientes, preços e horários cadastrados</p></div>
           <span class="ai-model">Gemini Flash-Lite</span>
         </div>
         <div class="ai-chat" aria-live="polite">
@@ -36,9 +36,9 @@ interface ChatMessage { role: 'assistant' | 'user'; text: string; }
           @if (error()) { <p class="ai-error" role="alert">{{ error() }}</p> }
           @if (messages().length === 1) {
             <div class="ai-suggestions">
-              <button type="button" (click)="useSuggestion('Como posso melhorar a apresentação do meu restaurante?')">Como melhorar meu restaurante?</button>
+              <button type="button" (click)="useSuggestion('Analise meu cardápio e sugira melhorias com base nos produtos cadastrados.')">Analisar meu cardápio</button>
               <button type="button" (click)="useSuggestion('Me dê ideias de divulgação para atrair novos clientes.')">Ideias de divulgação</button>
-              <button type="button" (click)="useSuggestion('Quais informações devo analisar para precificar meu cardápio?')">Ajuda com precificação</button>
+              <button type="button" (click)="useSuggestion('Quais produtos estão indisponíveis e como posso organizar melhor meu cardápio?')">Disponibilidade dos produtos</button>
             </div>
           }
         </div>
@@ -50,7 +50,7 @@ interface ChatMessage { role: 'assistant' | 'user'; text: string; }
             <bo-icon name="arrow-right" [size]="17" /> Enviar
           </button>
         </form>
-        <p class="ai-disclaimer">O copiloto oferece orientações, não altera dados do sistema nesta versão. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
+        <p class="ai-disclaimer">O copiloto consulta os dados cadastrados do perfil, cardápios, produtos e horários. Nesta versão ainda não altera dados do sistema nem acessa vendas ou pedidos. Não envie senhas, dados de pagamento ou informações pessoais de clientes. As conversas não são armazenadas pelo Boraê.</p>
       </section>
     } @else {
       <div class="d-card"><p class="d-card-text">Selecione ou cadastre um restaurante para utilizar o copiloto.</p></div>
