@@ -70,10 +70,9 @@ class AssistantCatalogActionServiceTest {
 
     @Test
     void stalePreviewIsRejectedWithoutMutation() {
-        stubProductLookup();
         product.changeAvailability(ProductAvailability.UNAVAILABLE);
         assertThrows(ResponseStatusException.class, () -> service.confirm(restaurant.getId(), "X-Burger",
-                ProductAvailability.AVAILABLE, ProductAvailability.AVAILABLE, owner));
+                ProductAvailability.AVAILABLE, ProductAvailability.UNAVAILABLE, owner));
         assertEquals(ProductAvailability.UNAVAILABLE, product.getAvailability());
         verify(audit, never()).record(any(), any(), anyString(), anyString(), any());
     }
