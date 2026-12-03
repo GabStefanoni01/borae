@@ -249,24 +249,12 @@ class PublicAssistantFlowPostgresIntegrationTest {
     }
 
     @Test
-    void fallsBackFromGeminiToGrokEndToEndWithFullCatalogValidationAndAggregateMetrics() throws Exception {
+    void doesNotFallbackFromGeminiAndRecordsAggregateFailureMetrics() throws Exception {
         Cookie sessionCookie = extractSessionCookie(mockMvc.perform(post("/api/v1/public/assistant/sessions"))
                 .andExpect(status().isNoContent()).andReturn());
 
         when(geminiProvider.recommend(any(AiProviderRequest.class))).thenThrow(
                 new AiProviderException(AiProviderId.GEMINI, FailureType.HTTP_5XX, 503, "Gemini fora do ar")
-        );
-        when(grokProvider.recommend(any(AiProviderRequest.class))).thenReturn(
-                AiProviderResponse.of(
-                        AiProviderId.GROK,
-                        "O Spaghetti ao Sugo é uma ótima escolha artesanal.",
-                        List.of(
-                                new AiProviderResponse.RecommendationCandidate(availableProductId, "Feito com tomate pelati e manjericão."),
-                                new AiProviderResponse.RecommendationCandidate(foreignProductId, "Outro restaurante")
-                        ),
-                        200,
-                        50
-                )
         );
 
         mockMvc.perform(post("/api/v1/public/restaurants/{slug}/assistant/interactions", restaurantSlug)
@@ -274,25 +262,15 @@ class PublicAssistantFlowPostgresIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("message", "O que sugere de massa?"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fallback").value(false))
-                .andExpect(jsonPath("$.recommendations", hasSize(1)))
-                .andExpect(jsonPath("$.recommendations[0].productId").value(availableProductId.toString()))
-                .andExpect(jsonPath("$.recommendations[0].priceInCents").value(4200));
+                .andExpect(jsonPath("$.fallback").value(true))
+                .andExpect(jsonPath("$.fallbackCode").value("AI_UNAVAILABLE"))
+                .andExpect(jsonPath("$.recommendations", hasSize(0)))
+                .andExpect(jsonPath("$.quota.remainingRestaurant").value(99));
 
-        Long grokSuccess = jdbcTemplate.queryForObject(
-                "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'PROVIDER_GROK_SUCCESS'",
-                Long.class, restaurantId
-        );
-        Long fallbackCount = jdbcTemplate.queryForObject(
-                "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'PROVIDER_FALLBACK_TO_GROK'",
-                Long.class, restaurantId
-        );
-        Long grokInputTokens = jdbcTemplate.queryForObject(
-                "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'PROVIDER_GROK_INPUT_TOKENS'",
-                Long.class, restaurantId
-        );
-        Long grokCostUnavailable = jdbcTemplate.queryForObject(
-                "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'PROVIDER_GROK_COST_UNAVAILABLE'",
+        verify(grokProvider, never()).recommend(any());
+
+        Long providerErrors = jdbcTemplate.queryForObject(
+                "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'PROVIDER_ERRORS'",
                 Long.class, restaurantId
         );
         Long geminiUsageUnknown = jdbcTemplate.queryForObject(
@@ -307,13 +285,15 @@ class PublicAssistantFlowPostgresIntegrationTest {
                 "SELECT metric_value FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key = 'ESTIMATED_COST_UNAVAILABLE'",
                 Long.class, restaurantId
         );
-        assertEquals(1L, grokSuccess);
-        assertEquals(1L, fallbackCount);
-        assertEquals(200L, grokInputTokens);
-        assertEquals(1L, grokCostUnavailable);
+        Integer grokMetrics = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM assistant_daily_metrics WHERE restaurant_id = ? AND metric_key LIKE 'PROVIDER_GROK_%'",
+                Integer.class, restaurantId
+        );
+        assertEquals(1L, providerErrors);
         assertEquals(1L, geminiUsageUnknown);
         assertEquals(1L, geminiCostUnavailable);
-        assertEquals(2L, totalCostUnavailable);
+        assertEquals(1L, totalCostUnavailable);
+        assertEquals(0, grokMetrics);
     }
 
     @Test

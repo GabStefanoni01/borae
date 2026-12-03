@@ -5,7 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /**
- * Configuração centralizada da política multi-provider (Prioridade 1: Gemini → Prioridade 2: Grok).
+ * Configuração do provedor único aprovado para esta fase: Gemini Flash-Lite.
  *
  * <p>Por segurança operacional, {@code AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR} é {@code false} por padrão:
  * erros 401/403 ou modelo/configuração inválida no Gemini não mascaram a falha chamando o Grok
@@ -34,7 +34,7 @@ public class AiProviderConfiguration {
     public AiProviderConfiguration(
             @Value("${app.assistant.ai.primary-provider:gemini}") String primaryProvider,
             @Value("${app.assistant.ai.fallback-provider:grok}") String fallbackProvider,
-            @Value("${app.assistant.ai.fallback-enabled:true}") boolean fallbackEnabled,
+            @Value("${app.assistant.ai.fallback-enabled:false}") boolean fallbackEnabled,
             @Value("${app.assistant.ai.fallback-on-auth-or-config-error:false}") boolean fallbackOnAuthOrConfigError,
             @Value("${app.assistant.ai.total-timeout-ms:15000}") long totalTimeoutMs,
             @Value("${app.assistant.ai.min-fallback-budget-ms:500}") long minFallbackBudgetMs,
@@ -50,7 +50,10 @@ public class AiProviderConfiguration {
         }
         this.primaryProvider = resolvedPrimary;
         this.fallbackProvider = resolvedFallback == resolvedPrimary ? AiProviderId.GROK : resolvedFallback;
-        this.fallbackEnabled = fallbackEnabled;
+        if (fallbackEnabled) {
+            throw new IllegalStateException("Fallback de IA não aprovado: esta fase utiliza exclusivamente Gemini Flash-Lite.");
+        }
+        this.fallbackEnabled = false;
         this.fallbackOnAuthOrConfigError = fallbackOnAuthOrConfigError;
         this.totalTimeoutMs = Math.max(1_000L, totalTimeoutMs);
         this.minFallbackBudgetMs = Math.max(100L, minFallbackBudgetMs);
@@ -76,7 +79,7 @@ public class AiProviderConfiguration {
 
     public static AiProviderConfiguration defaults() {
         return new AiProviderConfiguration(
-                "gemini", "grok", true, false,
+                "gemini", "grok", false, false,
                 DEFAULT_TOTAL_TIMEOUT_MS, DEFAULT_MIN_FALLBACK_BUDGET_MS, DEFAULT_MAX_OUTPUT_TOKENS,
                 DEFAULT_CIRCUIT_BREAKER_THRESHOLD, DEFAULT_CIRCUIT_BREAKER_OPEN_MS
         );

@@ -63,23 +63,23 @@ export const DASHBOARD_MODULES: DashboardModule[] = [
     title: 'Página pública e QR Code', subtitle: 'Publique o perfil do restaurante e compartilhe o acesso aos cardápios.'
   },
   {
-    id: 'assistente-ia', label: 'Assistente IA', icon: 'sparkles', group: 'Experiência', path: 'assistente-ia', status: 'planned',
-    title: 'Assistente gastronômico', subtitle: 'Uma nova maneira de conectar preferências e possibilidades do cardápio.',
-    summary: 'O assistente gastronômico do Boraê está sendo planejado para compreender preferências, intenção de consumo e orçamento, oferecendo recomendações baseadas nos produtos reais do estabelecimento.',
-    benefit: 'Clientes encontram opções que combinam com o momento e o orçamento, com justificativa clara.',
+    id: 'assistente-ia', label: 'Assistente IA', icon: 'sparkles', group: 'Experiência', path: 'assistente-ia', status: 'available',
+    title: 'Copiloto do restaurante', subtitle: 'Converse com a IA para tirar dúvidas e receber orientação prática para gerir seu restaurante.',
+    summary: 'Assistente consultivo para proprietários e gerentes, com contexto isolado do restaurante selecionado.',
+    benefit: 'Apoio rápido para decisões, operação, cardápio, marketing e uso do Boraê.',
     features: [
-      'O consumidor informa o que procura, tipo de refeição, orçamento, preferências e ingredientes a evitar',
-      'Recomendações com nome, preço, justificativa e acesso aos detalhes do produto',
-      'Somente itens reais retornados pelo backend'
-    ],
-    decisions: {
-      title: 'Limites definidos',
-      items: [
-        'A IA não acessa o banco diretamente, não inventa produtos ou preços e não altera cardápios.',
-        'Não realiza pagamentos, não concede pontos e não executa resgates.',
-        'Não garante ausência de alérgenos ou contaminação cruzada.'
-      ]
-    }
+      'Conversa em linguagem natural com Gemini Flash-Lite',
+      'Contexto do perfil do restaurante selecionado',
+      'Limite compartilhado de 100 interações diárias por restaurante',
+      'Não executa alterações nesta primeira versão; apenas orienta'
+    ]
+  },
+  {
+    id: 'metricas-ia', label: 'Métricas da IA', icon: 'layers', group: 'Experiência', path: 'metricas-ia', status: 'available',
+    title: 'Métricas do assistente', subtitle: 'Acompanhe o uso, os limites e o desempenho do assistente de IA.',
+    summary: 'Indicadores agregados de interações, tokens, custo estimado, latência e falhas.',
+    benefit: 'Transparência sobre consumo e saúde operacional do assistente.',
+    features: ['Interações por período', 'Consumo diário e limite do restaurante', 'Tokens e custo estimado em USD', 'Latência média e erros do provedor']
   },
   {
     id: 'fidelidade', label: 'Fidelidade', icon: 'award', group: 'Relacionamento', path: 'fidelidade', status: 'planned',

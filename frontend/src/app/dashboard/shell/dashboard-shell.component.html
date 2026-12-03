@@ -14,7 +14,7 @@
     <bo-restaurant-switcher (navigated)="closeNav()" />
 
     <nav class="d-nav">
-      @for (group of groups; track group.name) {
+      @for (group of groups(); track group.name) {
         <div class="d-nav-group">
           <p class="d-nav-label">{{ group.name }}</p>
           <ul>

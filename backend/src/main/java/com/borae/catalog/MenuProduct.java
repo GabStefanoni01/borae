@@ -114,6 +114,15 @@ public class MenuProduct {
         this.addons.addAll(addons);
     }
 
+    public void updateCommercialDetails(String description, long priceInCents) {
+        ensureActive();
+        if (priceInCents < 0) {
+            throw new IllegalArgumentException("O preço não pode ser negativo.");
+        }
+        this.description = description;
+        this.priceInCents = priceInCents;
+    }
+
     public void changeAvailability(ProductAvailability availability) {
         ensureActive();
         if (availability == null) {

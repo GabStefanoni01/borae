@@ -1,6 +1,6 @@
 # Especificação de módulo — Assistente gastronômico
 
-**Status:** integrado no backend e no frontend do cardápio público na `main` (PR #35) e endurecido para arquitetura multi-provider com contingência **Gemini (Prioridade 1) → Grok / xAI Responses API `store=false` com `reasoning.effort=none` e validação estrita de `status="completed"` (Prioridade 2)**, deadline global monotônico (`System.nanoTime()`), preservação de tentativas sem metadados de uso (`USAGE_UNKNOWN` / `COST_UNAVAILABLE`), métricas de custo isoladas por provedor e `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR=false` por padrão, conforme [ai-provider-fallback.md](architecture/ai-provider-fallback.md). Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos dos fornecedores.
+**Status:** assistente público no cardápio e copiloto autenticado no dashboard. O copiloto oferece orientação consultiva contextualizada com o perfil, cardápios, categorias, produtos, preços cadastrados, ingredientes, adicionais, disponibilidade e horários do restaurante. Nesta etapa não executa mutações nem consulta dados de vendas/pedidos, pois esses módulos ainda não possuem APIs implementadas. A tela de métricas apresenta indicadores agregados dos dois fluxos. O único provedor aprovado é **Gemini Flash-Lite**; Grok/xAI permanece desativado e qualquer tentativa de habilitar fallback deve falhar na inicialização. Ativação em produção depende de configuração humana das variáveis de ambiente e aprovação dos termos do Google.
 
 ## Provedor e arquitetura de integração — D-10
 
@@ -113,3 +113,26 @@ Cliques indicam interesse, não comprovam compra ou conversão. Métricas de ped
 - O backend aplica as cotas e nunca expõe a chave do Gemini ao frontend.
 
 Consulte [Decisões comerciais e operacionais](DECISIONS_COMMERCIAL_AND_OPERATIONS.md) para as condições completas.
+
+
+## Copiloto de gestão no dashboard
+
+- Endpoints autenticados: `POST /api/v1/restaurants/{restaurantId}/assistant/dashboard/interactions` e `GET /api/v1/restaurants/{restaurantId}/assistant/dashboard/metrics`.
+- Somente OWNER e MANAGER ativos do restaurante podem acessar os endpoints; o vínculo é revalidado no backend em cada chamada.
+- O contexto enviado ao Gemini é montado em transação somente leitura e limitado ao restaurante selecionado; inclui cardápios/categorias e até 80 produtos ativos com ingredientes e adicionais, além de horários. Produtos arquivados são excluídos; rascunhos e categorias inativas são identificados como tais.
+- Quando houver mais de 80 produtos ativos, o contexto sinaliza truncamento para o modelo não alegar análise completa. A mensagem do usuário não é persistida.
+- A cota diária de 100 interações por restaurante é compartilhada com o assistente público.
+- A primeira versão é consultiva: não executa alterações no cardápio, pedidos, preços, equipe ou configurações. Não inventa dados operacionais ausentes.
+- Métricas: interações, consumo diário, tokens, custo estimado em USD (quando os preços estiverem configurados), latência média, erros e série diária.
+- A tela não exibe conversas ou dados pessoais de consumidores.
+
+
+## Ações administrativas assistidas — primeira operação permitida
+
+O dashboard oferece fluxos administrativos separados do chat para alterar disponibilidade, preço e descrição de um produto:
+1. O proprietário/gerente informa o nome exato do produto e o estado desejado.
+2. O backend procura o produto somente nos cardápios do restaurante autorizado e retorna uma prévia com estado atual e pretendido.
+3. A interface exige uma segunda ação explícita de confirmação.
+4. O backend revalida associação e papel OWNER/MANAGER, confirma que o estado atual ainda corresponde ao da prévia, rejeita produtos/cardápios arquivados e registra evento de auditoria.
+
+A IA não chama ferramentas administrativas nem executa comandos livres. Os fluxos atuais alteram apenas disponibilidade, preço e descrição; ingredientes, adicionais, categorias, pedidos, estoque e dados financeiros continuam fora do escopo. Alterações de preço/descrição comparam os valores atuais com a prévia e rejeitam confirmações desatualizadas. Nomes duplicados são rejeitados para evitar alteração do item errado. Toda alteração confirmada gera evento de auditoria.

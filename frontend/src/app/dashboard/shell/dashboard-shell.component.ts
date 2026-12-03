@@ -43,10 +43,13 @@ export class DashboardShellComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
 
-  protected readonly groups = MODULE_GROUPS.map(group => ({
+  protected readonly groups = computed(() => MODULE_GROUPS.map(group => ({
     name: group,
-    modules: DASHBOARD_MODULES.filter(module => module.group === group)
-  }));
+    modules: DASHBOARD_MODULES.filter(module =>
+      module.group === group &&
+      (!['assistente-ia', 'metricas-ia'].includes(module.id) || this.ctx.canEditProfile())
+    )
+  })));
 
   protected readonly navOpen = signal(false);
   protected readonly accountOpen = signal(false);

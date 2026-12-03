@@ -202,7 +202,10 @@ public class GastronomicAssistantService {
             metricsService.recordInteractionOutcome(menu.id(), elapsedMillis(startedAt),
                     true, false, List.of(), exception.getAttemptUsages());
             return new AssistantInteractionResponse(
-                    "Não consegui consultar o assistente agora. Você ainda pode explorar o cardápio normalmente.",
+                    appendAllergyCautionIfNeeded(
+                            "Não consegui consultar o assistente agora. Você ainda pode explorar o cardápio normalmente.",
+                            request
+                    ),
                     List.of(), quotaDto, true, "AI_UNAVAILABLE"
             );
         }
