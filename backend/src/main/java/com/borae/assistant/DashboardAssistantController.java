@@ -49,6 +49,7 @@ public class DashboardAssistantController {
     private final AssistantQuotaService quotas;
     private final AssistantMetricsService metrics;
     private final AssistantBusinessContextService businessContext;
+    private final AssistantCatalogActionService catalogActions;
     private final AiProviderOrchestrator orchestrator;
     private final ObjectMapper mapper;
     private final JdbcTemplate jdbc;
@@ -60,6 +61,7 @@ public class DashboardAssistantController {
             AssistantQuotaService quotas,
             AssistantMetricsService metrics,
             AssistantBusinessContextService businessContext,
+            AssistantCatalogActionService catalogActions,
             AiProviderOrchestrator orchestrator,
             ObjectMapper mapper,
             JdbcTemplate jdbc
@@ -70,6 +72,7 @@ public class DashboardAssistantController {
         this.quotas = quotas;
         this.metrics = metrics;
         this.businessContext = businessContext;
+        this.catalogActions = catalogActions;
         this.orchestrator = orchestrator;
         this.mapper = mapper;
         this.jdbc = jdbc;
@@ -111,6 +114,27 @@ public class DashboardAssistantController {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "Não foi possível preparar o contexto do restaurante.");
         }
+    }
+
+    @PostMapping("/actions/product-availability/preview")
+    public AssistantCatalogActionService.AvailabilityPreview previewProductAvailability(
+            @PathVariable UUID restaurantId,
+            @Valid @RequestBody ProductAvailabilityActionRequest request,
+            Authentication authentication
+    ) {
+        UserAccount actor = authenticatedUser(authentication);
+        return catalogActions.preview(restaurantId, request.productName(), request.targetAvailability(), actor);
+    }
+
+    @PostMapping("/actions/product-availability/confirm")
+    public AssistantCatalogActionService.AvailabilityPreview confirmProductAvailability(
+            @PathVariable UUID restaurantId,
+            @Valid @RequestBody ConfirmProductAvailabilityRequest request,
+            Authentication authentication
+    ) {
+        UserAccount actor = authenticatedUser(authentication);
+        return catalogActions.confirm(restaurantId, request.productName(), request.expectedCurrentAvailability(),
+                request.targetAvailability(), actor);
     }
 
     @GetMapping("/metrics")
@@ -167,10 +191,14 @@ public class DashboardAssistantController {
         );
     }
 
-    private Restaurant authorizedRestaurant(UUID restaurantId, Authentication authentication) {
-        UserAccount user = users.findByEmail(authentication.getName())
+    private UserAccount authenticatedUser(Authentication authentication) {
+        return users.findByEmail(authentication.getName())
                 .filter(UserAccount::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida."));
+    }
+
+    private Restaurant authorizedRestaurant(UUID restaurantId, Authentication authentication) {
+        UserAccount user = authenticatedUser(authentication);
         RestaurantMembership membership = memberships
                 .findByUser_IdAndRestaurant_IdAndActiveTrue(user.getId(), restaurantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Você não tem acesso a este restaurante."));
@@ -189,6 +217,17 @@ public class DashboardAssistantController {
     private static long elapsedMillis(long started) {
         return Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
     }
+
+    public record ProductAvailabilityActionRequest(
+            @NotBlank @Size(max = 160) String productName,
+            @jakarta.validation.constraints.NotNull com.borae.catalog.ProductAvailability targetAvailability
+    ) {}
+
+    public record ConfirmProductAvailabilityRequest(
+            @NotBlank @Size(max = 160) String productName,
+            @jakarta.validation.constraints.NotNull com.borae.catalog.ProductAvailability expectedCurrentAvailability,
+            @jakarta.validation.constraints.NotNull com.borae.catalog.ProductAvailability targetAvailability
+    ) {}
 
     public record DashboardAssistantRequest(
             @NotBlank @Size(max = 1500) String message
