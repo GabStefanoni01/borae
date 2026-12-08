@@ -122,4 +122,45 @@ class AssistantBusinessContextServiceTest {
         assertTrue(context.productsTruncated());
         assertEquals(80, context.menus().getFirst().categories().getFirst().products().size());
     }
+
+    @Test
+    void minimizesContextAndOmitsAddressPhoneWhatsappInstagramAndWebsite() throws Exception {
+        UUID restaurantId = UUID.randomUUID();
+        Restaurant restaurant = new Restaurant("Bistrô do Porto", "bistro-do-porto", "Cozinha costeira contemporânea");
+        restaurant.updateProfile(
+                "Bistrô do Porto",
+                "bistro-do-porto",
+                "Cozinha costeira contemporânea",
+                "(11) 3333-4444",
+                "(11) 99999-8888",
+                "@bistrodoporto",
+                "https://bistrodoporto.example.com",
+                "Rua Privada, 123 - Centro",
+                null,
+                null,
+                "Frutos do mar"
+        );
+
+        when(menus.findAllByRestaurant_IdOrderByDisplayOrderAscNameAsc(any())).thenReturn(List.of());
+        when(businessHours.findAllByRestaurant_IdOrderByDayOfWeekAscPositionAsc(any())).thenReturn(List.of());
+
+        AssistantBusinessContextService service =
+                new AssistantBusinessContextService(menus, categories, products, businessHours);
+        AssistantBusinessContextService.BusinessContext context = service.build(restaurant);
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(context);
+
+        assertTrue(json.contains("Bistrô do Porto"));
+        assertTrue(json.contains("Cozinha costeira contemporânea"));
+        assertTrue(json.contains("Frutos do mar"));
+        assertFalse(json.contains("Rua Privada"));
+        assertFalse(json.contains("3333-4444"));
+        assertFalse(json.contains("99999-8888"));
+        assertFalse(json.contains("@bistrodoporto"));
+        assertFalse(json.contains("bistrodoporto.example.com"));
+        assertFalse(json.contains("\"address\""));
+        assertFalse(json.contains("\"phone\""));
+        assertFalse(json.contains("\"whatsapp\""));
+        assertFalse(json.contains("\"instagram\""));
+        assertFalse(json.contains("\"website\""));
+    }
 }

@@ -102,11 +102,6 @@ public class AssistantBusinessContextService {
                 text(restaurant.getName(), 180),
                 text(restaurant.getDescription(), 700),
                 text(restaurant.getCategory(), 80),
-                text(restaurant.getAddress(), 300),
-                text(restaurant.getPhone(), 30),
-                text(restaurant.getWhatsapp(), 30),
-                text(restaurant.getInstagram(), 120),
-                text(restaurant.getWebsite(), 255),
                 restaurant.getPublicationStatus().name(),
                 List.copyOf(menuContexts),
                 hours,
@@ -123,9 +118,13 @@ public class AssistantBusinessContextService {
         return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);
     }
 
+    /**
+     * Contexto minimizado enviado ao Gemini: inclui somente dados gastronômicos e operacionais
+     * necessários (nome, descrição pública, categoria, status, cardápios e horários), omitindo
+     * endereço completo, telefone, WhatsApp, Instagram, website e quaisquer dados de usuários/membros.
+     */
     public record BusinessContext(
-            String restaurantName, String description, String category, String address,
-            String phone, String whatsapp, String instagram, String website, String publicationStatus,
+            String restaurantName, String description, String category, String publicationStatus,
             List<MenuContext> menus, List<BusinessHoursContext> businessHours,
             int totalProducts, int unavailableProducts, int includedProducts, boolean productsTruncated
     ) {}

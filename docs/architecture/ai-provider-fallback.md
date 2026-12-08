@@ -1,8 +1,9 @@
-# Arquitetura Multi-Provider de IA e Fallback (`Gemini → Grok`)
+# Arquitetura de Provedores de IA — Política Gemini-only (Grok/Fallback Desabilitados)
 
-**Status:** estrutura técnica implementada e endurecida (Sessões 04, 04.1 e 04.2), validada integralmente com provedores simulados e testes determinísticos.  
-**Ativação operacional:** pendente de homologação futura com credenciais reais, validação de faturamento e aprovação dos termos de processamento de dados de cada fornecedor.  
-**Prioridade obrigatória:** `PRIORIDADE 1 — GEMINI` → `PRIORIDADE 2 — GROK (xAI)` → `Contingência segura do backend`.
+**Status:** política **Gemini-only** consolidada na COPY 05 (`AiProviderConfiguration` e `AiProviderOrchestrator` rejeitam fallback e Grok na inicialização).  
+**Ativação operacional:** `GEMINI_ENABLED=false` e `GEMINI_DATA_PROCESSING_APPROVED=false` por padrão; ativação em staging/produção depende de aprovação humana, termos do Google AI e credenciais configuradas fora do repositório.  
+**Política vigente nesta fase:** `PROVEDOR ÚNICO — GEMINI FLASH-LITE` → `Contingência segura do backend (AI_UNAVAILABLE / HTTP 503)`.  
+**Grok / xAI:** adaptador preservado apenas como abstração arquitetural inativa; **não é utilizado, não exige credenciais e falha na inicialização caso `GROK_ENABLED=true`, `GROK_DATA_PROCESSING_APPROVED=true`, `AI_FALLBACK_ENABLED=true` ou `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR=true`**.
 
 ---
 
@@ -177,10 +178,10 @@ As tarifas **não são presumidas como permanentes** e vêm configuradas como `-
 
 | Grupo | Variável | Padrão | Finalidade |
 | --- | --- | --- | --- |
-| Orquestração | `AI_PRIMARY_PROVIDER` | `gemini` | Provedor principal (deve permanecer `gemini`). |
-| Orquestração | `AI_FALLBACK_PROVIDER` | `grok` | Provedor secundário de contingência. |
-| Orquestração | `AI_FALLBACK_ENABLED` | `true` | Habilita contingência automática Gemini → Grok. |
-| Orquestração | `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR` | **`false`** | Desabilitado por padrão para não mascarar erro de credencial/configuração. |
+| Orquestração | `AI_PRIMARY_PROVIDER` | `gemini` | Provedor único permitido (`gemini`; qualquer outro valor falha no startup). |
+| Orquestração | `AI_FALLBACK_PROVIDER` | `grok` | Identificador reservado de abstração (inativo nesta fase). |
+| Orquestração | `AI_FALLBACK_ENABLED` | **`false`** | Obrigatório `false` na política Gemini-only (qualquer tentativa de `true` falha no startup). |
+| Orquestração | `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR` | **`false`** | Obrigatório `false` na política Gemini-only (qualquer tentativa de `true` falha no startup). |
 | Orquestração | `AI_TOTAL_TIMEOUT_MS` | `15000` | Deadline global absoluto por solicitação (ms). |
 | Orquestração | `AI_MIN_FALLBACK_BUDGET_MS` | `500` | Orçamento mínimo restante (ms) para iniciar fallback ao Grok. |
 | Orquestração | `AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Falhas consecutivas para abrir circuito. |
