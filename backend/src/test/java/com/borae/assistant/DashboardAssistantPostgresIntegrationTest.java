@@ -375,7 +375,9 @@ class DashboardAssistantPostgresIntegrationTest {
             mockMvc.perform(post("/api/v1/restaurants/{id}/assistant/dashboard/interactions", restaurantA.getId())
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken)
                             .contentType(MediaType.APPLICATION_JSON).content(payload))
-                    .andExpect(status().isTooManyRequests());
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                    .andExpect(jsonPath("$.code").value("CONCURRENT_REQUEST_IN_PROGRESS"));
 
             releaseProvider.countDown();
             assertEquals(200, first.get(5, TimeUnit.SECONDS));
@@ -428,5 +430,96 @@ class DashboardAssistantPostgresIntegrationTest {
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken))
                     .andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void enforcesAuthorizationAndMultiTenantIsolationOnAllAdministrativeActionRoutes() throws Exception {
+        String availPreview = objectMapper.writeValueAsString(Map.of(
+                "productName", "Nhoque Artesanal",
+                "targetAvailability", "UNAVAILABLE"
+        ));
+        String availConfirm = objectMapper.writeValueAsString(Map.of(
+                "productName", "Nhoque Artesanal",
+                "expectedCurrentAvailability", "AVAILABLE",
+                "targetAvailability", "UNAVAILABLE"
+        ));
+        String commercialPreview = objectMapper.writeValueAsString(Map.of(
+                "productName", "Nhoque Artesanal",
+                "requestedPriceInCents", 4190L,
+                "requestedDescription", "Nhoque com molho pelati"
+        ));
+        String commercialConfirm = objectMapper.writeValueAsString(Map.of(
+                "productName", "Nhoque Artesanal",
+                "expectedPriceInCents", 3890L,
+                "expectedDescription", "Molho de tomate",
+                "requestedPriceInCents", 4190L,
+                "requestedDescription", "Nhoque com molho pelati"
+        ));
+
+        List<Map.Entry<String, String>> routes = List.of(
+                Map.entry("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-availability/preview", availPreview),
+                Map.entry("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-availability/confirm", availConfirm),
+                Map.entry("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-commercial-details/preview", commercialPreview),
+                Map.entry("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-commercial-details/confirm", commercialConfirm)
+        );
+
+        for (var route : routes) {
+            // Sem autenticação -> 401
+            mockMvc.perform(post(route.getKey(), restaurantA.getId())
+                            .contentType(MediaType.APPLICATION_JSON).content(route.getValue()))
+                    .andExpect(status().isUnauthorized());
+
+            // STAFF, sem vínculo, outro tenant e vínculo inativo -> 403
+            for (String token : List.of(staffAToken, outsiderToken, ownerBToken, inactiveMemberToken)) {
+                mockMvc.perform(post(route.getKey(), restaurantA.getId())
+                                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON).content(route.getValue()))
+                        .andExpect(status().isForbidden());
+            }
+
+            // Restaurante inativo -> 403
+            mockMvc.perform(post(route.getKey(), inactiveRestaurant.getId())
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken)
+                            .contentType(MediaType.APPLICATION_JSON).content(route.getValue()))
+                    .andExpect(status().isForbidden());
+        }
+
+        // OWNER autorizado gera prévia com sucesso (sem mutar) e confirma apenas na etapa explícita
+        mockMvc.perform(post("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-availability/preview", restaurantA.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(availPreview))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentAvailability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.requestedAvailability").value("UNAVAILABLE"));
+
+        mockMvc.perform(post("/api/v1/restaurants/{id}/assistant/dashboard/actions/product-commercial-details/preview", restaurantA.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerAToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(commercialPreview))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentPriceInCents").value(3890))
+                .andExpect(jsonPath("$.requestedPriceInCents").value(4190));
+    }
+
+    @Test
+    void dashboardRateLimitRulesAreIndependentOfLegacyPublicAssistantRule() {
+        RateLimitService.RateLimitRule interactionsRule = rateLimitService.resolveRule(
+                "POST", "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/dashboard/interactions");
+        RateLimitService.RateLimitRule metricsRule = rateLimitService.resolveRule(
+                "GET", "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/dashboard/metrics");
+        RateLimitService.RateLimitRule actionsRule = rateLimitService.resolveRule(
+                "POST", "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/dashboard/actions/product-availability/preview");
+        RateLimitService.RateLimitRule publicRule = rateLimitService.resolveRule(
+                "POST", "/api/v1/public/restaurants/demo/assistant/interactions");
+
+        assertEquals("dashboard-assistant-interactions", interactionsRule.name());
+        assertEquals(60_000L, interactionsRule.windowMs());
+        assertTrue(interactionsRule.useSharedStorage());
+        assertFalse(interactionsRule.scopeByIpOnly());
+
+        assertEquals("dashboard-assistant-metrics", metricsRule.name());
+        assertEquals(60_000L, metricsRule.windowMs());
+
+        assertEquals("dashboard-assistant-actions", actionsRule.name());
+        assertEquals("public-assistant-edge", publicRule.name());
     }
 }

@@ -99,9 +99,8 @@ public class DashboardAssistantController {
 
         String inFlightKey = access.user().getId() + ":" + restaurantId;
         if (!inFlightKeys.add(inFlightKey)) {
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Já existe uma consulta em andamento. Aguarde a resposta."
+            throw new AssistantExceptionHandler.AssistantConcurrentRequestException(
+                    "Já existe uma consulta em andamento. Aguarde a resposta.", 2L
             );
         }
 

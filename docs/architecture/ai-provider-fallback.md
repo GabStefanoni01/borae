@@ -7,55 +7,63 @@
 
 ---
 
-## 1. Arquitetura de provedores (`Gemini → Grok`)
+## 1. Arquitetura de provedores (Política Gemini-only)
 
-O módulo `com.borae.assistant` mantém o domínio isolado dos protocolos proprietários por meio de abstrações enxutas:
+O módulo `com.borae.assistant` mantém o domínio isolado dos protocolos proprietários por meio de abstrações enxutas, operando **exclusivamente com Gemini** nesta fase:
 
 | Componente | Responsabilidade |
 | --- | --- |
 | `AiProvider` | Interface comum (`id()`, `isAvailable()`, `recommend(AiProviderRequest)`). |
-| `AiProviderId` | Enum determinístico dos provedores suportados (`GEMINI`, `GROK`). |
+| `AiProviderId` | Enum determinístico dos provedores suportados (`GEMINI` ativo; `GROK` reservado/inativo). |
 | `AiRequestDeadline` | Deadline monotônico compartilhado por solicitação baseado em `System.nanoTime()` (`remainingMillis()`, `remainingNanos()`, `isExpired()`, `hasOperationalBudget()`, `timeoutForProvider(...)`), imune a ajustes de relógio de parede (NTP/DST) e protegido contra overflow/wrap-around. |
 | `DeadlineAwareClientHttpRequestFactory` | Compartilha um único `java.net.http.HttpClient` por adaptador (sem explosão de threads/pools) e aplica o timeout efetivo por requisição com cancelamento real do stream HTTP. |
 | `AiProviderRequest` | Contrato único de entrada (`systemInstruction`, `userMessage`, `catalogJson` <= 4.000 chars, `maxOutputTokens`, `deadline`). |
 | `AiProviderResponse` | Contrato normalizado de saída (`provider`, `answer`, `recommendations[]`, `inputTokens`, `outputTokens`, `usedFallbackProvider`, `primaryFailureCode`, `attempts[]`). |
 | `AiProviderFailure` / `AiProviderException` | Classificação tipada de falhas com distinção explícita entre tentativa executada com uso conhecido (`usageKnown=true`), tentativa executada sem metadados de uso (`usageKnown=false`) e tentativa não executada/pulada (`attemptExecuted=false`), sempre com mensagens sanitizadas. |
-| `GeminiFlashLiteProvider` | Adaptador principal (**Prioridade 1**): Google Gemini REST `POST /v1beta/models/{model}:generateContent` com cabeçalho `x-goog-api-key`. |
-| `GrokAiProvider` | Adaptador de contingência (**Prioridade 2**): xAI **Responses API** `POST {baseUrl}/v1/responses` com `Authorization: Bearer`, `store=false`, `reasoning.effort` explícito (`none` padrão / `low` permitido), validação estrita de `status="completed"` e `text.format` (`json_schema`). |
-| `AiProviderCircuitBreaker` | Circuit breaker independente por provedor (`CLOSED` → `OPEN` → `HALF_OPEN`) baseado em relógio monotônico (`System.nanoTime()`). |
-| `AiProviderConfiguration` | Centraliza prioridades, deadline global, mínimo operacional, política de erro de autenticação e circuit breakers. |
-| `AiProviderOrchestrator` | Executa rigorosamente `Gemini → Grok` com no máximo 1 tentativa de contingência. |
-| `GastronomicAssistantService` | Monta o contexto autorizado, bloqueia chamadas simultâneas duplicadas (`HTTP 429`), gerencia cotas e centraliza toda validação final de negócio e segurança. |
+| `GeminiFlashLiteProvider` | **Único adaptador ativo:** Google Gemini REST `POST /v1beta/models/{model}:generateContent` com cabeçalho `x-goog-api-key`. |
+| `GrokAiProvider` | Adaptador preservado apenas como abstração arquitetural **inativa** (proibido na inicialização quando `GROK_ENABLED=true` ou `GROK_DATA_PROCESSING_APPROVED=true`; nunca chamado em runtime). |
+| `AiProviderCircuitBreaker` | Circuit breaker monotônico (`CLOSED` → `OPEN` → `HALF_OPEN`) para o Gemini baseado em `System.nanoTime()`. |
+| `AiProviderConfiguration` | Impõe a política Gemini-only no startup (`fail-fast` se `AI_PRIMARY_PROVIDER != gemini`, `AI_FALLBACK_ENABLED=true`, `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR=true`, `GROK_ENABLED=true` ou `GROK_DATA_PROCESSING_APPROVED=true`) e centraliza deadline global e circuit breaker. |
+| `AiProviderOrchestrator` | Executa exclusivamente o `GeminiFlashLiteProvider` sem qualquer caminho de fallback externo. |
+| `GastronomicAssistantService` / `DashboardAssistantController` | Montam o contexto minimizado e autorizado, bloqueiam chamadas simultâneas duplicadas (`HTTP 429` + `Retry-After`), gerenciam cotas/rate limits e centralizam toda validação final de negócio e segurança. |
 
 ```text
-Consumidor (/r/:slug)
-  └─ PublicAssistantInteractionController (IP rate limit HMAC 30/min)
-       └─ GastronomicAssistantService (sessão anônima, in-flight guard, catálogo elegível, cota diária)
-            └─ AiProviderOrchestrator [AiRequestDeadline global: AI_TOTAL_TIMEOUT_MS]
-                 ├─ [Prioridade 1] GeminiFlashLiteProvider (timeout efetivo = min(GEMINI_TIMEOUT_MS, restante))
-                 │    ├─ Sucesso ─────────────────────────────► Validação centralizada ──► HTTP 200
-                 │    ├─ SAFETY_REFUSAL / INVALID_REQUEST ────► NÃO chama Grok ──► Recusa segura
-                 │    ├─ AUTH_OR_CONFIG_ERROR (padrão=false) ─► NÃO chama Grok ──► Alerta + Contingência segura
-                 │    └─ Falha técnica elegível + remainingMillis >= AI_MIN_FALLBACK_BUDGET_MS
-                 │         └─ [Prioridade 2] GrokAiProvider (timeout efetivo = min(GROK_TIMEOUT_MS, restante))
-                 │              ├─ Sucesso ───────────────────► Mesma validação centralizada ──► HTTP 200
-                 │              └─ Falha ─────────────────────► Contingência segura (AI_UNAVAILABLE)
-                 └─ Ambos indisponíveis/desabilitados ────────► Contingência segura (AI_UNAVAILABLE)
+Painel do Restaurante (OWNER/MANAGER) ou Canal de Assistente
+  └─ DashboardAssistantController / GastronomicAssistantService
+       (autorização multi-tenant, rate limit por minuto, in-flight guard 429, contexto minimizado, cota diária 100/dia)
+       └─ AiProviderOrchestrator [Política Gemini-only | AiRequestDeadline global: AI_TOTAL_TIMEOUT_MS]
+            └─ [Provedor Único] GeminiFlashLiteProvider (timeout efetivo = min(GEMINI_TIMEOUT_MS, restante))
+                 ├─ Sucesso ─────────────────────────────► Validação centralizada ──► HTTP 200
+                 ├─ SAFETY_REFUSAL / INVALID_REQUEST ────► Recusa segura (sem retry/fallback)
+                 ├─ AUTH_OR_CONFIG_ERROR ────────────────► Alerta sanitizado + Contingência segura (HTTP 503)
+                 ├─ Falha técnica / timeout / circuit ───► Contingência segura (AI_UNAVAILABLE / HTTP 503)
+                 └─ Gemini desabilitado/não aprovado ────► Contingência segura (AI_UNAVAILABLE / HTTP 503, sem consumir cota)
 ```
+
+### Configurações proibidas (falha determinística no startup)
+
+A inicialização do backend falha imediatamente (`IllegalStateException` / `IllegalArgumentException`) se qualquer uma das configurações abaixo for detectada:
+
+- `AI_PRIMARY_PROVIDER` diferente de `gemini` (inclusive `grok` ou valores desconhecidos);
+- `AI_FALLBACK_ENABLED=true`;
+- `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR=true`;
+- `GROK_ENABLED=true`;
+- `GROK_DATA_PROCESSING_APPROVED=true`.
+
+A ausência de `GROK_API_KEY` ou demais propriedades Grok **não** impede a inicialização.
 
 ---
 
 ## 2. Deadline global monotônico e timeout individual
 
-- No início de cada solicitação em `AiProviderOrchestrator.recommend(...)`, cria-se um `AiRequestDeadline` monotônico baseado em **`System.nanoTime()`** (nunca `System.currentTimeMillis()`, evitando distorções por NTP, horário de verão ou saltos de relógio do SO), com orçamento `AI_TOTAL_TIMEOUT_MS` (padrão `15000 ms`) e mínimo operacional `AI_MIN_FALLBACK_BUDGET_MS` (padrão `500 ms`).
+- No início de cada solicitação em `AiProviderOrchestrator.recommend(...)`, cria-se um `AiRequestDeadline` monotônico baseado em **`System.nanoTime()`** (nunca `System.currentTimeMillis()`, evitando distorções por NTP, horário de verão ou saltos de relógio do SO), com orçamento `AI_TOTAL_TIMEOUT_MS` (padrão `15000 ms`).
 - O cálculo de tempo decorrido usa subtração segura de diferenças (`nanoClock.getAsLong() - startedAtNanos`) com proteção contra overflow na conversão de milissegundos para nanossegundos e clamping não negativo (`remainingMillis() >= 0`).
 - O `AiProviderCircuitBreaker` também utiliza relógio monotônico (`System.nanoTime()`) para a janela `AI_CIRCUIT_BREAKER_OPEN_DURATION_MS`.
-- O mesmo `AiRequestDeadline` é propagado em `AiProviderRequest` para o Gemini e, em caso de fallback, para o Grok.
-- Antes de cada chamada HTTP:
+- O `AiRequestDeadline` é propagado em `AiProviderRequest` para o `GeminiFlashLiteProvider`.
+- Antes da chamada HTTP:
   - Se `deadline.isExpired()` for `true`, a chamada é abortada imediatamente com `AiProviderException.skipped(..., FailureType.TIMEOUT)` sem abrir conexão e sem registrar tentativa executada.
   - O timeout efetivo é calculado por `deadline.timeoutForProvider(providerTimeoutMs) = min(providerTimeoutMs, remainingMillis())`.
-  - Exemplo prático: se o orçamento global for `15000 ms`, o Gemini consumir `12000 ms` e falhar, e o timeout individual do Grok for `8000 ms`, o Grok receberá timeout efetivo de **3000 ms** (nunca `8000 ms`).
-  - Se o tempo restante for inferior a `AI_MIN_FALLBACK_BUDGET_MS` (`500 ms`), o fallback ao Grok não é iniciado.
+  - Mesmo se o Gemini falhar ou expirar, nenhum provedor secundário é acionado na política Gemini-only.
 
 ---
 
@@ -68,9 +76,11 @@ Consumidor (/r/:slug)
 
 ---
 
-## 4. Estratégia atual do adaptador Grok (xAI Responses API)
+## 4. Adaptador Grok (inativo — abstração arquitetural preservada)
 
-Auditoria realizada diretamente contra a documentação oficial da xAI (`https://docs.x.ai/`, `https://docs.x.ai/docs/models` e `https://docs.x.ai/docs/guides/structured-outputs`):
+> **Importante:** na política **Gemini-only** vigente, o `GrokAiProvider` está **inativo** e nunca é chamado em runtime. A documentação abaixo descreve apenas a abstração preservada no código para eventual avaliação futura (que exigiria mudança explícita de política e aprovação humana).
+
+Auditoria realizada contra a documentação oficial da xAI (`https://docs.x.ai/`, `https://docs.x.ai/docs/models` e `https://docs.x.ai/docs/guides/structured-outputs`):
 
 - **API adotada:** **Responses API** (`POST {baseUrl}/v1/responses`), interface oficialmente recomendada pela xAI para novas integrações (substituindo o endpoint legado `/v1/chat/completions`).
 - **Autenticação:** cabeçalho HTTP `Authorization: Bearer <GROK_API_KEY>` (nunca na URL, logs ou respostas).
@@ -97,10 +107,11 @@ Auditoria realizada diretamente contra a documentação oficial da xAI (`https:/
 
 ---
 
-## 6. Política de privacidade e não persistência (D-11)
+## 6. Política de privacidade, minimização de contexto e não persistência (D-11)
 
-- **No provedor Grok (xAI):** a Responses API armazena contexto no servidor por padrão; por isso o adaptador envia explicitamente **`"store": false`** em toda requisição, garantindo operação estritamente stateless e aderência à Decisão **D-11**.
+- **Minimização de contexto enviado ao Gemini:** o backend envia apenas informações estritamente necessárias à recomendação e gestão do cardápio — nome do restaurante, descrição pública, categoria gastronômica, status de publicação, cardápios/categorias/produtos/ingredientes/adicionais e horários de funcionamento. Endereço, telefone, WhatsApp, Instagram, website, dados de usuários ou vínculos de equipe **não são enviados** ao provedor de IA.
 - **No provedor Gemini (Google):** endpoint `generateContent` stateless, sem histórico persistido no provedor.
+- **No adaptador Grok (inativo):** caso venha a ser reavaliado em fase futura, envia explicitamente `"store": false` na Responses API para aderência à Decisão **D-11**.
 - **No Boraê (PostgreSQL, frontend e logs):** nenhuma conversa, prompt ou resposta completa é gravada em banco, `localStorage`, `sessionStorage` ou logs. `SecurityAuditLogger` redige `bearer`, `token`, `secret`, `api_key`, `x-goog-api-key`, `password` e `BORA_ASSISTANT_SESSION`.
 
 ---
@@ -149,65 +160,67 @@ As tarifas **não são presumidas como permanentes** e vêm configuradas como `-
 
 ---
 
-## 9. Política de fallback em erros de autenticação e falhas
+## 9. Política de tratamento de falhas (Gemini-only, sem fallback externo)
 
-| Situação do Gemini | `FailureType` | Comportamento padrão | Circuit Breaker |
+Na política **Gemini-only**, nenhum erro aciona provedor secundário. Todas as falhas do Gemini resultam em tratamento controlado no backend sem vazar detalhes internos:
+
+| Situação do Gemini | `FailureType` | Comportamento padrão (Gemini-only) | Circuit Breaker |
 | --- | --- | --- | --- |
-| Resposta válida | — | Retorna resposta validada do Gemini (Grok não é chamado) | Fecha (`CLOSED`) |
-| Timeout | `TIMEOUT` | Tenta Grok (limitado ao orçamento restante) | Incrementa |
-| Erro HTTP 5xx | `HTTP_5XX` | Tenta Grok (limitado ao orçamento restante) | Incrementa |
-| HTTP 429 | `RATE_LIMITED` | Tenta Grok (limitado ao orçamento restante) | Incrementa |
-| Indisponibilidade / rede / circuit aberto | `SERVICE_UNAVAILABLE` | Tenta Grok (limitado ao orçamento restante) | Incrementa |
-| Resposta vazia ou JSON inválido | `MALFORMED_RESPONSE` | Registra falha técnica/tokens e tenta Grok | Incrementa |
-| HTTP 401 / 403 / 400 / 404 (autenticação ou configuração) | `AUTH_OR_CONFIG_ERROR` | **Não chama Grok por padrão** (`AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR=false`). Emite alerta `ERROR` sanitizado e retorna `AI_UNAVAILABLE` sem detalhes internos. | Incrementa |
-| Recusa de segurança (`SAFETY`, `PROHIBITED_CONTENT`, `content_filter`, `refusal`) | `SAFETY_REFUSAL` | **Nunca chama Grok.** Retorna recusa cordial. | Não abre |
-| Solicitação inválida do usuário | `INVALID_USER_REQUEST` | **Nunca chama Grok.** | Não abre |
-| Produto inexistente/indisponível/outro restaurante | Regra de negócio | **Nunca chama Grok.** Backend descarta IDs inválidos. | Não abre |
+| Resposta válida | — | Retorna resposta validada do Gemini | Fecha (`CLOSED`) |
+| Timeout | `TIMEOUT` | Cancela stream HTTP e retorna contingência segura (`AI_UNAVAILABLE` / HTTP 503). **Sem fallback externo.** | Incrementa |
+| Erro HTTP 5xx | `HTTP_5XX` | Retorna contingência segura (`AI_UNAVAILABLE` / HTTP 503). **Sem fallback externo.** | Incrementa |
+| HTTP 429 | `RATE_LIMITED` | Retorna contingência segura (`AI_UNAVAILABLE` / HTTP 503). **Sem fallback externo.** | Incrementa |
+| Indisponibilidade / rede / circuit aberto | `SERVICE_UNAVAILABLE` | Retorna contingência segura (`AI_UNAVAILABLE` / HTTP 503). **Sem fallback externo.** | Incrementa |
+| Resposta vazia ou JSON inválido | `MALFORMED_RESPONSE` | Registra falha técnica/tokens e retorna contingência segura (`AI_UNAVAILABLE` / HTTP 503). **Sem fallback externo.** | Incrementa |
+| HTTP 401 / 403 / 400 / 404 (autenticação ou configuração) | `AUTH_OR_CONFIG_ERROR` | Emite alerta `ERROR` sanitizado e retorna `AI_UNAVAILABLE` (HTTP 503) sem detalhes internos. **Sem fallback externo.** | Incrementa |
+| Recusa de segurança (`SAFETY`, `PROHIBITED_CONTENT`, `content_filter`, `refusal`) | `SAFETY_REFUSAL` | Retorna recusa cordial. **Sem retry ou fallback.** | Não abre |
+| Solicitação inválida do usuário | `INVALID_USER_REQUEST` | Rejeita com validação segura. **Sem retry ou fallback.** | Não abre |
+| Produto inexistente/indisponível/outro restaurante | Regra de negócio | Backend descarta IDs inválidos antes de responder. **Sem retry ou fallback.** | Não abre |
 
 ---
 
-## 10. Circuit breakers independentes e proteção contra duplicidade
+## 10. Quotas, rate limits, circuit breaker e proteção contra duplicidade (limitações de instância)
 
-- Gemini e Grok possuem instâncias independentes de `AiProviderCircuitBreaker` (`AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD=3`, `AI_CIRCUIT_BREAKER_OPEN_DURATION_MS=30000`).
-- Falhas técnicas no Gemini abrem apenas o circuito do Gemini, permitindo contingência direta ao Grok sem desperdiçar latência; após `30s`, entra em `HALF_OPEN` para sondar a recuperação do Gemini.
-- `GastronomicAssistantService` impede chamadas simultâneas duplicadas para o mesmo par `quotaKey + restaurantId` (`HTTP 429`).
+- **Cotas e rate limits (distribuídos via PostgreSQL):**
+  - Cota diária compartilhada por restaurante: `100` interações/dia (`assistant_daily_quota`, reset diário em `America/Sao_Paulo`, sem duplicação em chamadas simultâneas e sem consumo por `GET /metrics`).
+  - Rate limit do dashboard (`security_rate_limit`, independente do limite legado do assistente público): `20 req/min` em `/interactions`, `60 req/min` em `/metrics` e `30 req/min` em `/actions/**`, retornando `HTTP 429` com header `Retry-After`.
+- **Circuit breaker:** o `AiProviderCircuitBreaker` do Gemini (`AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD=3`, `AI_CIRCUIT_BREAKER_OPEN_DURATION_MS=30000`, baseado em relógio monotônico `System.nanoTime()`) isola falhas técnicas repetidas sem acionar outro provedor e entra em `HALF_OPEN` após `30s` para sondar recuperação.
+- **Proteção contra chamadas simultâneas:** tanto `GastronomicAssistantService` (chave `quotaKey:restaurantId`) quanto `DashboardAssistantController` (chave `userId:restaurantId`) bloqueiam chamadas simultâneas duplicadas com `HTTP 429` (`CONCURRENT_REQUEST_IN_PROGRESS` + header `Retry-After: 2`), sem consumir cota diária.
+- **Limitação conhecida de concorrência/escalabilidade:** tanto o circuit breaker quanto a trava `inFlightKeys` (`ConcurrentHashMap`) operam **localmente em cada instância da JVM** (não são coordenados entre múltiplas réplicas). Enquanto o MVP opera em instância única no Render, a proteção é efetiva; caso o backend passe a escalar horizontalmente para múltiplas instâncias, o lock de deduplicação simultânea deverá migrar para coordenação distribuída (lock com TTL curto em PostgreSQL ou Redis). Já a cota diária (`assistant_daily_quota`) e o rate limit por minuto (`security_rate_limit`) já utilizam persistência compartilhada no PostgreSQL.
 
 ---
 
-## 11. Matriz de variáveis futuras (sem credenciais)
+## 11. Matriz de variáveis de configuração (sem credenciais)
 
 | Grupo | Variável | Padrão | Finalidade |
 | --- | --- | --- | --- |
 | Orquestração | `AI_PRIMARY_PROVIDER` | `gemini` | Provedor único permitido (`gemini`; qualquer outro valor falha no startup). |
-| Orquestração | `AI_FALLBACK_PROVIDER` | `grok` | Identificador reservado de abstração (inativo nesta fase). |
+| Orquestração | `AI_FALLBACK_PROVIDER` | `grok` | Identificador reservado de abstração (**inativo nesta fase**). |
 | Orquestração | `AI_FALLBACK_ENABLED` | **`false`** | Obrigatório `false` na política Gemini-only (qualquer tentativa de `true` falha no startup). |
 | Orquestração | `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR` | **`false`** | Obrigatório `false` na política Gemini-only (qualquer tentativa de `true` falha no startup). |
 | Orquestração | `AI_TOTAL_TIMEOUT_MS` | `15000` | Deadline global absoluto por solicitação (ms). |
-| Orquestração | `AI_MIN_FALLBACK_BUDGET_MS` | `500` | Orçamento mínimo restante (ms) para iniciar fallback ao Grok. |
-| Orquestração | `AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Falhas consecutivas para abrir circuito. |
-| Orquestração | `AI_CIRCUIT_BREAKER_OPEN_DURATION_MS` | `30000` | Janela de abertura do circuito (ms). |
+| Orquestração | `AI_MIN_FALLBACK_BUDGET_MS` | `500` | Propriedade reservada da abstração (**inativa** enquanto fallback estiver desabilitado). |
+| Orquestração | `AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD` | `3` | Falhas consecutivas para abrir circuito do Gemini. |
+| Orquestração | `AI_CIRCUIT_BREAKER_OPEN_DURATION_MS` | `30000` | Janela de abertura do circuito do Gemini (ms). |
 | Gemini | `GEMINI_ENABLED` | `false` | Liga/desliga Gemini (kill switch). |
 | Gemini | `GEMINI_DATA_PROCESSING_APPROVED` | `false` | Trava de aprovação de termos do Google AI. |
-| Gemini | `GEMINI_API_KEY` | *(vazio)* | Secret exclusivo do backend. |
+| Gemini | `GEMINI_API_KEY` | *(vazio)* | Secret exclusivo do backend (não versionado no Git). |
 | Gemini | `GEMINI_MODEL` | `gemini-2.5-flash-lite` | Modelo Gemini configurável. |
 | Gemini | `GEMINI_TIMEOUT_MS` / `GEMINI_TIMEOUT_SECONDS` | `0` / `12` | Timeout individual do Gemini (`GEMINI_TIMEOUT_MS` prevalece quando > 0). |
 | Gemini | `GEMINI_MAX_OUTPUT_TOKENS` | `500` | Limite de saída em tokens. |
-| Gemini | `GEMINI_INPUT_PRICE_PER_MILLION_USD` / `GEMINI_OUTPUT_PRICE_PER_MILLION_USD` | `-1` / `-1` | Tarifas USD/1M tokens (negativo = indisponível). |
-| Grok | `GROK_ENABLED` | `false` | Liga/desliga Grok (kill switch). |
-| Grok | `GROK_DATA_PROCESSING_APPROVED` | `false` | Trava de aprovação de termos da xAI. |
-| Grok | `GROK_API_KEY` | *(vazio)* | Secret exclusivo do backend. |
-| Grok | `GROK_MODEL` | `grok-4.3` | Modelo Grok configurável. |
-| Grok | `GROK_REASONING_EFFORT` | `none` | Esforço de raciocínio explícito enviado à Responses API (`none` padrão ou `low`; outros valores falham no startup). |
-| Grok | `GROK_BASE_URL` | `https://api.x.ai` | Endpoint base oficial configurável da xAI. |
-| Grok | `GROK_TIMEOUT_MS` | `8000` | Timeout individual do Grok (limitado ao deadline global). |
-| Grok | `GROK_MAX_OUTPUT_TOKENS` | `500` | Limite de saída em tokens. |
-| Grok | `GROK_INPUT_PRICE_PER_MILLION_USD` / `GROK_OUTPUT_PRICE_PER_MILLION_USD` | `-1` / `-1` | Tarifas USD/1M tokens (negativo = indisponível). |
+| Gemini | `GEMINI_INPUT_PRICE_PER_MILLION_USD` / `GEMINI_OUTPUT_PRICE_PER_MILLION_USD` | `-1` / `-1` | Tarifas USD/1M tokens (negativo = indisponível; nunca exibido como US$ 0,00). |
+| Grok *(inativo)* | `GROK_ENABLED` | **`false`** | Obrigatório `false` na política Gemini-only (`true` falha no startup). |
+| Grok *(inativo)* | `GROK_DATA_PROCESSING_APPROVED` | **`false`** | Obrigatório `false` na política Gemini-only (`true` falha no startup). |
+| Grok *(inativo)* | `GROK_API_KEY` | *(vazio)* | Não exigido e não utilizado nesta fase. |
+| Grok *(inativo)* | `GROK_MODEL` / `GROK_REASONING_EFFORT` / `GROK_BASE_URL` / `GROK_TIMEOUT_MS` / `GROK_MAX_OUTPUT_TOKENS` / `GROK_*_PRICE_PER_MILLION_USD` | *reservados* | Propriedades mantidas apenas para a abstração arquitetural inativa. |
 
 ---
 
 ## 12. Procedimento futuro de homologação real e kill switch
 
-1. **Staging:** confirmar termos/tier e preços vigentes na data da ativação; configurar segredos e tarifas no cofre de variáveis de staging (nunca no Git); validar smoke test normal (Gemini), contingência controlada (Gemini desabilitado -> Grok Responses API com `store=false`), métricas por provedor (`PROVIDER_*`), latência dentro de `AI_TOTAL_TIMEOUT_MS` e redação de logs.
-2. **Produção:** promover apenas após aprovação do staging; monitorar `PROVIDER_ERRORS`, `PROVIDER_FALLBACK_TO_GROK`, `PROVIDER_SAFETY_REFUSALS`, `*_COST_MICRO_USD` e `ESTIMATED_COST_UNAVAILABLE`.
-3. **Kill switch emergencial:** `GEMINI_ENABLED=false` (contingência imediata via Grok), `GROK_ENABLED=false` ou `AI_FALLBACK_ENABLED=false` (somente Gemini), ou ambos `false` (cardápio 100% operacional com resposta `AI_UNAVAILABLE` sem consumo de cota).
-4. **Terceiro provedor futuro:** implementar `AiProvider` com `AiRequestDeadline`, `store=false` / não persistência, `FailureType` tipado e tarifa independente em `AssistantMetricsService`.
+> **Status de homologação:** a integração real com a API do Google Gemini **ainda não foi homologada** — todos os testes automatizados usam mocks ou servidor HTTP local. A homologação real permanece pendente de ambiente de staging autorizado.
+
+1. **Staging (pendente de aprovação humana):** confirmar termos/tier e preços vigentes do Google AI na data da ativação; configurar `GEMINI_API_KEY`, `GEMINI_ENABLED=true`, `GEMINI_DATA_PROCESSING_APPROVED=true` e tarifas no cofre de variáveis de staging (nunca no Git); validar smoke test do Gemini Flash-Lite, métricas (`PROVIDER_GEMINI_*`), latência dentro de `AI_TOTAL_TIMEOUT_MS`, isolamento multi-tenant e redação de logs.
+2. **Produção:** promover apenas após aprovação formal da validação em staging; monitorar `PROVIDER_ERRORS`, `PROVIDER_SAFETY_REFUSALS`, `PROVIDER_GEMINI_USAGE_UNKNOWN`, `PROVIDER_GEMINI_COST_MICRO_USD` e `ESTIMATED_COST_UNAVAILABLE`.
+3. **Kill switch emergencial:** configurar `GEMINI_ENABLED=false` (ou `GEMINI_DATA_PROCESSING_APPROVED=false`) para desativar imediatamente chamadas externas mantendo dashboard e cardápio 100% operacionais com resposta segura `AI_UNAVAILABLE` (HTTP 503) sem consumo de cota.
+4. **Provedor adicional futuro:** qualquer eventual reativação do Grok ou inclusão de terceiro provedor exige decisão formal de produto, revisão de privacidade (D-11 / `store=false`), implementação de `AiProvider` com `AiRequestDeadline`, `FailureType` tipado, tarifa independente em `AssistantMetricsService` e revogação explícita da trava Gemini-only em `AiProviderConfiguration`.
