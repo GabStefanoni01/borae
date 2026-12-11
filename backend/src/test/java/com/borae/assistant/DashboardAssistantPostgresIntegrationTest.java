@@ -84,8 +84,6 @@ class DashboardAssistantPostgresIntegrationTest {
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
         registry.add("spring.flyway.enabled", () -> "true");
         registry.add("security.rate-limit.storage-mode", () -> "postgres");
-        registry.add("security.rate-limit.dashboard-assistant-max", () -> "150");
-        registry.add("security.rate-limit.dashboard-assistant-metrics-max", () -> "150");
         registry.add("security.rate-limit.peak-max", () -> "500");
     }
 
@@ -424,12 +422,57 @@ class DashboardAssistantPostgresIntegrationTest {
     }
 
     @Test
-    void metricsRefreshUsesDedicatedRuleAndDoesNotConsumeDailyAssistantQuota() throws Exception {
-        for (int i = 0; i < 25; i++) {
+    void metricsRefreshUsesDedicatedSharedPostgresRuleAndBlocksAfter60RequestsPerMinute() throws Exception {
+        String metricsPathA = "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/dashboard/metrics";
+        RateLimitService.RateLimitRule metricsRule = rateLimitService.resolveRule("GET", metricsPathA);
+        assertEquals("dashboard-assistant-metrics", metricsRule.name());
+        assertEquals(60, metricsRule.maxRequests());
+        assertEquals(60_000L, metricsRule.windowMs());
+        assertTrue(metricsRule.useSharedStorage(), "A regra de métricas deve usar armazenamento compartilhado no PostgreSQL.");
+        assertFalse(metricsRule.scopeByIpOnly(), "A regra de métricas deve isolar por sujeito autenticado quando disponível.");
+
+        // 1. Aceita exatamente 60 requisições autenticadas na janela de 1 minuto (sem herdar limite legado de 20/dia)
+        for (int i = 1; i <= 60; i++) {
             mockMvc.perform(get("/api/v1/restaurants/{id}/assistant/dashboard/metrics", restaurantA.getId())
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isOk())
+                    .andExpect(header().string("X-RateLimit-Limit", "60"))
+                    .andExpect(header().string("X-RateLimit-Remaining", String.valueOf(60 - i)))
+                    .andExpect(jsonPath("$.consumedToday").value(0));
         }
+
+        // 2. A 61ª requisição do mesmo usuário na janela é bloqueada com HTTP 429 + Retry-After
+        mockMvc.perform(get("/api/v1/restaurants/{id}/assistant/dashboard/metrics", restaurantA.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerAToken))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(header().string("X-RateLimit-Limit", "60"))
+                .andExpect(header().string("X-RateLimit-Remaining", "0"))
+                .andExpect(jsonPath("$.error").value("rate_limit"));
+
+        // 3. Contador efetivamente persistido na tabela compartilhada security_rate_limit do PostgreSQL
+        String expectedBucketKey = rateLimitService.buildSubjectKey(metricsRule, "127.0.0.1", ownerA.getEmail());
+        Integer persistedCount = jdbcTemplate.queryForObject(
+                "SELECT request_count FROM security_rate_limit WHERE bucket_key = ?",
+                Integer.class,
+                expectedBucketKey
+        );
+        assertEquals(61, persistedCount, "O contador de métricas deve estar persistido no PostgreSQL compartilhado.");
+
+        // 4. Isolamento entre usuários e restaurantes conforme a estratégia de chave (usuario:<hmac>:dashboard-assistant-metrics)
+        mockMvc.perform(get("/api/v1/restaurants/{id}/assistant/dashboard/metrics", restaurantA.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + managerAToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Remaining", "59"));
+
+        mockMvc.perform(get("/api/v1/restaurants/{id}/assistant/dashboard/metrics", restaurantB.getId())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerBToken))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-RateLimit-Remaining", "59"));
+
+        // 5. Consultas de métricas nunca consomem a cota diária compartilhada do assistente (100/dia)
+        Integer quotaRows = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM assistant_daily_quota", Integer.class);
+        assertEquals(0, quotaRows);
     }
 
     @Test
@@ -500,6 +543,16 @@ class DashboardAssistantPostgresIntegrationTest {
                 .andExpect(jsonPath("$.requestedPriceInCents").value(4190));
     }
 
+    /**
+     * Comprova diretamente em {@link RateLimitService#resolveRule(String, String)} que as três rotas
+     * do copiloto do dashboard resolvem para suas regras dedicadas (com armazenamento compartilhado
+     * no PostgreSQL e limites por minuto) em vez de cair na regra legada {@code gastronomic-assistant}
+     * (20/dia) ou na regra pública {@code public-assistant-edge}.
+     *
+     * <p>Este teste valida exclusivamente o mapeamento de regras em {@code resolveRule()}; a aplicação
+     * ponta a ponta pelo filtro HTTP em PostgreSQL é comprovada por
+     * {@link #metricsRefreshUsesDedicatedSharedPostgresRuleAndBlocksAfter60RequestsPerMinute()}.</p>
+     */
     @Test
     void dashboardRateLimitRulesAreIndependentOfLegacyPublicAssistantRule() {
         RateLimitService.RateLimitRule interactionsRule = rateLimitService.resolveRule(
@@ -510,16 +563,34 @@ class DashboardAssistantPostgresIntegrationTest {
                 "POST", "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/dashboard/actions/product-availability/preview");
         RateLimitService.RateLimitRule publicRule = rateLimitService.resolveRule(
                 "POST", "/api/v1/public/restaurants/demo/assistant/interactions");
+        RateLimitService.RateLimitRule legacyRule = rateLimitService.resolveRule(
+                "POST", "/api/v1/restaurants/" + restaurantA.getId() + "/assistant/legacy-endpoint");
 
         assertEquals("dashboard-assistant-interactions", interactionsRule.name());
+        assertEquals(20, interactionsRule.maxRequests());
         assertEquals(60_000L, interactionsRule.windowMs());
         assertTrue(interactionsRule.useSharedStorage());
         assertFalse(interactionsRule.scopeByIpOnly());
 
         assertEquals("dashboard-assistant-metrics", metricsRule.name());
+        assertEquals(60, metricsRule.maxRequests());
         assertEquals(60_000L, metricsRule.windowMs());
+        assertTrue(metricsRule.useSharedStorage());
+        assertFalse(metricsRule.scopeByIpOnly());
 
         assertEquals("dashboard-assistant-actions", actionsRule.name());
+        assertEquals(30, actionsRule.maxRequests());
+        assertEquals(60_000L, actionsRule.windowMs());
+        assertTrue(actionsRule.useSharedStorage());
+        assertFalse(actionsRule.scopeByIpOnly());
+
         assertEquals("public-assistant-edge", publicRule.name());
+        assertEquals(60, publicRule.maxRequests());
+        assertEquals(60_000L, publicRule.windowMs());
+        assertTrue(publicRule.scopeByIpOnly());
+
+        assertEquals("gastronomic-assistant", legacyRule.name());
+        assertEquals(20, legacyRule.maxRequests());
+        assertEquals(86_400_000L, legacyRule.windowMs());
     }
 }

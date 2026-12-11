@@ -611,7 +611,7 @@ public class RateLimitService {
                     "dashboard-assistant-metrics",
                     dashboardAssistantMetricsMaxRequests,
                     MINUTE_MS,
-                    false,
+                    true,
                     false,
                     "Muitas atualizações de métricas em sequência. Aguarde alguns instantes."
             );

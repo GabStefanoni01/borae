@@ -96,14 +96,16 @@ Auditoria realizada contra a documentação oficial da xAI (`https://docs.x.ai/`
 
 ---
 
-## 5. Modelo Grok selecionado e justificativa
+## 5. Modelo Grok reservado (inativo — referência histórica)
 
-- **Modelo padrão configurável (`GROK_MODEL`):** **`grok-4.3`** (100% substituível por variável de ambiente sem recompilação).
-- **Justificativa técnica e econômica (referência `docs.x.ai`, 24/11/2026):**
-  - `grok-4-fast` / `grok-4-1-fast` foram descontinuados pela xAI e redirecionados à linha geral atual (`grok-4.3`).
+> **Política vigente:** nenhum modelo Grok é chamado em runtime nesta fase (política Gemini-only; sem contingência secundária ativa).
+
+- **Modelo padrão reservado (`GROK_MODEL`):** **`grok-4.3`** (mantido apenas como propriedade configurável inativa).
+- **Referência histórica da avaliação anterior (`docs.x.ai`, 24/11/2026):**
+  - `grok-4-fast` / `grok-4-1-fast` foram descontinuados pela xAI e redirecionados à linha geral (`grok-4.3`).
   - `grok-3-mini` pertence à geração anterior.
-  - `grok-4.7` (flagship) tem custo significativamente superior (\$2,00/1M input e \$6,00/1M output) para uma tarefa de recomendação curta sobre catálogo JSON limitado.
-  - `grok-4.3` é o tier ativo intermediário/econômico da xAI (contexto 1M, suporte nativo à Responses API, `store: false` e Structured Outputs `json_schema` com \$1,25/1M input e \$2,50/1M output na data de referência), adequado para atuar exclusivamente como contingência secundária do Gemini Flash-Lite.
+  - `grok-4.7` (flagship) tem custo superior (\$2,00/1M input e \$6,00/1M output) para tarefas de recomendação curta.
+  - `grok-4.3` (contexto 1M, Responses API, `store: false`, Structured Outputs `json_schema`, \$1,25/1M input e \$2,50/1M output na data de referência) foi registrado como candidato técnico caso uma decisão futura de produto autorize a reativação de um provedor secundário.
 
 ---
 
@@ -111,7 +113,7 @@ Auditoria realizada contra a documentação oficial da xAI (`https://docs.x.ai/`
 
 - **Minimização de contexto enviado ao Gemini:** o backend envia apenas informações estritamente necessárias à recomendação e gestão do cardápio — nome do restaurante, descrição pública, categoria gastronômica, status de publicação, cardápios/categorias/produtos/ingredientes/adicionais e horários de funcionamento. Endereço, telefone, WhatsApp, Instagram, website, dados de usuários ou vínculos de equipe **não são enviados** ao provedor de IA.
 - **No provedor Gemini (Google):** endpoint `generateContent` stateless, sem histórico persistido no provedor.
-- **No adaptador Grok (inativo):** caso venha a ser reavaliado em fase futura, envia explicitamente `"store": false` na Responses API para aderência à Decisão **D-11**.
+- **No adaptador Grok (inativo):** caso venha a ser reavaliado em fase futura mediante aprovação explícita, envia `"store": false` na Responses API para aderência à Decisão **D-11**.
 - **No Boraê (PostgreSQL, frontend e logs):** nenhuma conversa, prompt ou resposta completa é gravada em banco, `localStorage`, `sessionStorage` ou logs. `SecurityAuditLogger` redige `bearer`, `token`, `secret`, `api_key`, `x-goog-api-key`, `password` e `BORA_ASSISTANT_SESSION`.
 
 ---
@@ -122,24 +124,23 @@ Todas as métricas reaproveitam a tabela existente `assistant_daily_metrics` (`m
 
 | Métrica | Significado |
 | --- | --- |
-| `PROVIDER_GEMINI_SUCCESS` / `PROVIDER_GROK_SUCCESS` | Interações respondidas com sucesso por cada provedor. |
-| `PROVIDER_FALLBACK_TO_GROK` | Quantidade de interações atendidas via contingência Grok. |
-| `PROVIDER_SAFETY_REFUSALS` | Recusas de segurança (sem acionar fallback). |
+| `PROVIDER_GEMINI_SUCCESS` | Interações respondidas com sucesso pelo Gemini. |
+| `PROVIDER_GROK_SUCCESS` / `PROVIDER_FALLBACK_TO_GROK` | Chaves preservadas no esquema de métricas (**inativas** sob Gemini-only; sempre `0` enquanto não houver fallback ativo). |
+| `PROVIDER_SAFETY_REFUSALS` | Recusas de segurança (sem retry ou fallback). |
 | `PROVIDER_GEMINI_INPUT_TOKENS` / `PROVIDER_GEMINI_OUTPUT_TOKENS` | Tokens de entrada e saída contabilizados no Gemini (somente quando `usageKnown=true`). |
-| `PROVIDER_GROK_INPUT_TOKENS` / `PROVIDER_GROK_OUTPUT_TOKENS` / `PROVIDER_GROK_REASONING_TOKENS` | Tokens de entrada, saída e raciocínio (`reasoning_tokens`, quando informados) contabilizados no Grok. |
-| `PROVIDER_GEMINI_USAGE_UNKNOWN` / `PROVIDER_GROK_USAGE_UNKNOWN` | Tentativas efetivamente executadas em que o provedor não retornou metadados de uso (ex.: HTTP 503, timeout ou falha de rede). |
-| `PROVIDER_GEMINI_COST_MICRO_USD` / `PROVIDER_GROK_COST_MICRO_USD` | Custo estimado em micro-USD (`10^-6 USD`) usando exclusivamente a tarifa do respectivo provedor. |
-| `PROVIDER_GEMINI_COST_UNAVAILABLE` / `PROVIDER_GROK_COST_UNAVAILABLE` / `ESTIMATED_COST_UNAVAILABLE` | Marcadores registrados quando a tentativa executada não trouxe metadados de uso (`usageKnown=false`) ou quando falta tarifa configurada para o provedor. |
+| `PROVIDER_GROK_INPUT_TOKENS` / `PROVIDER_GROK_OUTPUT_TOKENS` / `PROVIDER_GROK_REASONING_TOKENS` | Chaves reservadas do adaptador Grok (**inativas** sob Gemini-only). |
+| `PROVIDER_GEMINI_USAGE_UNKNOWN` | Tentativas efetivamente executadas no Gemini sem retorno de metadados de uso (ex.: HTTP 503, timeout ou falha de rede). |
+| `PROVIDER_GEMINI_COST_MICRO_USD` | Custo estimado em micro-USD (`10^-6 USD`) usando exclusivamente a tarifa configurada do Gemini. |
+| `PROVIDER_GEMINI_COST_UNAVAILABLE` / `ESTIMATED_COST_UNAVAILABLE` | Marcadores registrados quando a tentativa executada não trouxe metadados de uso (`usageKnown=false`) ou quando falta tarifa configurada para o Gemini. |
 | `INPUT_TOKENS` / `OUTPUT_TOKENS` / `ESTIMATED_COST_MICRO_USD` | Totais agregados diários do restaurante. |
 
 **Regras de cálculo e limites conhecidos de observabilidade:**
-1. O domínio distingue explicitamente **três estados** para cada provedor:
+1. O domínio distingue explicitamente **três estados** para cada tentativa de provedor:
    - **Tentativa executada com uso conhecido (`attemptExecuted=true, usageKnown=true`):** contabiliza tokens reais (inclusive se o consumo informado pelo provedor for `0`) e calcula custo com a tarifa do respectivo provedor.
-   - **Tentativa executada sem metadados de uso (`attemptExecuted=true, usageKnown=false`):** preservada em `AiProviderResponse.attempts()` e `AiProviderException.getAttemptUsages()` (ex.: Gemini retornou HTTP 503 ou timeout e o Grok respondeu em fallback). Incrementa `PROVIDER_<ID>_USAGE_UNKNOWN`, `PROVIDER_<ID>_COST_UNAVAILABLE` e `ESTIMATED_COST_UNAVAILABLE`, **sem inventar tokens** e **sem mascarar como custo zero**.
+   - **Tentativa executada sem metadados de uso (`attemptExecuted=true, usageKnown=false`):** preservada em `AiProviderResponse.attempts()` e `AiProviderException.getAttemptUsages()` (ex.: Gemini retornou HTTP 503 ou timeout sem payload de uso). Incrementa `PROVIDER_<ID>_USAGE_UNKNOWN`, `PROVIDER_<ID>_COST_UNAVAILABLE` e `ESTIMATED_COST_UNAVAILABLE`, **sem inventar tokens** e **sem mascarar como custo zero (`US$ 0,00`)**.
    - **Tentativa não executada (`attemptExecuted=false`):** quando o provedor estava desabilitado, com circuit breaker `OPEN` ou com deadline já expirado antes da chamada HTTP, não é adicionada como tentativa executada nem polui `USAGE_UNKNOWN`/`COST_UNAVAILABLE`.
-2. Em um fallback onde o Gemini falhou após ser chamado e o Grok respondeu, **ambas** as tentativas executadas são preservadas e contabilizadas isoladamente no seu provedor (com uso conhecido ou marcado como desconhecido/indisponível).
-3. **Nunca** se substitui uma tarifa ausente pela tarifa de outro provedor.
-4. **Limitação conhecida:** quando um provedor falha sem devolver `usage` (ex.: erro de transporte, timeout ou HTTP 5xx), o backend não consegue determinar o custo exato faturado no fornecedor; por isso a tentativa fica explicitamente sinalizada em `PROVIDER_*_USAGE_UNKNOWN` e `*_COST_UNAVAILABLE` para conciliação com o billing oficial do fornecedor.
+2. **Nunca** se substitui uma tarifa ausente pela tarifa de outro provedor.
+3. **Limitação conhecida:** quando o Gemini falha sem devolver `usage` (ex.: erro de transporte, timeout ou HTTP 5xx), o backend não consegue determinar o custo exato faturado no fornecedor; por isso a tentativa fica explicitamente sinalizada em `PROVIDER_GEMINI_USAGE_UNKNOWN` e `ESTIMATED_COST_UNAVAILABLE` para conciliação com o billing oficial do fornecedor.
 
 ---
 
