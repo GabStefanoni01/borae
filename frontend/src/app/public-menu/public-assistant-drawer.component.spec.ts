@@ -15,7 +15,11 @@ const RESTAURANT: PublicRestaurantMenu = {
   whatsapp: null,
   instagram: null,
   website: null,
+  address: null,
   category: 'Italiana',
+  logoUrl: null,
+  coverUrl: null,
+  isOpen: true,
   menus: [
     {
       id: 'm1',

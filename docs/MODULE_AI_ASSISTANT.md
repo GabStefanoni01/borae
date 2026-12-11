@@ -117,14 +117,22 @@ Consulte [Decisões comerciais e operacionais](DECISIONS_COMMERCIAL_AND_OPERATIO
 
 ## Copiloto de gestão no dashboard
 
-- Endpoints autenticados: `POST /api/v1/restaurants/{restaurantId}/assistant/dashboard/interactions` e `GET /api/v1/restaurants/{restaurantId}/assistant/dashboard/metrics`.
-- Somente OWNER e MANAGER ativos do restaurante podem acessar os endpoints; o vínculo é revalidado no backend em cada chamada.
-- O contexto enviado ao Gemini é montado em transação somente leitura e limitado ao restaurante selecionado; inclui cardápios/categorias e até 80 produtos ativos com ingredientes e adicionais, além de horários. Produtos arquivados são excluídos; rascunhos e categorias inativas são identificados como tais.
-- Quando houver mais de 80 produtos ativos, o contexto sinaliza truncamento para o modelo não alegar análise completa. A mensagem do usuário não é persistida.
-- A cota diária de 100 interações por restaurante é compartilhada com o assistente público.
-- A primeira versão é consultiva: não executa alterações no cardápio, pedidos, preços, equipe ou configurações. Não inventa dados operacionais ausentes.
-- Métricas: interações, consumo diário, tokens, custo estimado em USD (quando os preços estiverem configurados), latência média, erros e série diária.
-- A tela não exibe conversas ou dados pessoais de consumidores.
+- **Política de provedor (Gemini-only):** somente **Gemini Flash-Lite** é permitido nesta fase. `AI_FALLBACK_ENABLED`, `AI_FALLBACK_ON_AUTH_OR_CONFIG_ERROR`, `GROK_ENABLED` e `GROK_DATA_PROCESSING_APPROVED` devem permanecer `false`; qualquer configuração incompatível falha na inicialização (`IllegalStateException`, fail-closed). Nenhuma credencial do Grok é exigida e nenhuma chamada ao Grok ocorre em qualquer fluxo.
+- **Endpoints autenticados:** `POST /api/v1/restaurants/{restaurantId}/assistant/dashboard/interactions` e `GET /api/v1/restaurants/{restaurantId}/assistant/dashboard/metrics`.
+- **Autorização e isolamento multi-tenant:** somente usuários ativos com vínculo ativo (`OWNER` ou `MANAGER`) em restaurante ativo podem acessar interações, ações revisadas e métricas. `STAFF`, usuários sem vínculo, vínculos inativos, restaurantes inativos e outros tenants recebem `403 Forbidden` (sem permitir enumeração); usuários não autenticados ou inativos recebem `401 Unauthorized`.
+- **Minimização de dados enviados ao Gemini:** o contexto é montado em transação somente leitura e restrito ao restaurante autorizado, contendo apenas nome do restaurante, categoria gastronômica, descrição pública, status de publicação, cardápios/categorias, até 80 produtos ativos (com ingredientes/adicionais) e horários. **Não são enviados automaticamente** endereço completo, telefone, WhatsApp, Instagram, website, dados de usuários/membros ou informações privadas.
+- **Cotas, concorrência e rate limiting:**
+  - Cota diária compartilhada de **100 interações/dia por restaurante** (compartilhada com o assistente público, atômica e distribuída no PostgreSQL via `AssistantQuotaService`); provedor desabilitado não consome cota.
+  - Rate limiting distribuído via PostgreSQL (`security_rate_limit`, isolado por usuário autenticado via chave HMAC) e independente da regra legada de 20/dia e da borda pública:
+    - Interações (`dashboard-assistant-interactions`): **20 req/min**, armazenamento compartilhado PostgreSQL (`useSharedStorage=true`).
+    - Métricas (`dashboard-assistant-metrics`): **60 req/min**, armazenamento compartilhado PostgreSQL (`useSharedStorage=true`), sem consumir a cota diária de interações.
+    - Ações administrativas (`dashboard-assistant-actions`): **30 req/min**, armazenamento compartilhado PostgreSQL (`useSharedStorage=true`).
+  - Proteção contra chamadas simultâneas duplicadas por usuário + restaurante (`429 Too Many Requests` com `Retry-After` e código `CONCURRENT_REQUEST_IN_PROGRESS`). **Limitação conhecida de escalabilidade:** tanto a trava `inFlightKeys` (`ConcurrentHashMap`) quanto o `AiProviderCircuitBreaker` atuam **localmente em cada instância da JVM** (adequados ao deploy MVP de instância única; caso o backend escale horizontalmente para múltiplas instâncias, a trava de concorrência deve migrar para lock distribuído com TTL curto em PostgreSQL ou Redis).
+- **Privacidade e métricas agregadas (D-11):** nenhuma conversa, prompt ou resposta é persistida no banco, logs ou storage do navegador; o estado do chat vive apenas em memória na tela e é limpo automaticamente na troca de restaurante e pela ação explícita **Nova conversa**. A tela de métricas expõe apenas indicadores agregados do restaurante autorizado, diferenciando explicitamente uso desconhecido (`unknownUsageCount` → exibido como *Desconhecido*, nunca como zero real) e custo indisponível (`estimatedCostUsd=null` / `unavailableCostCount` → exibido como *Indisponível*).
+- **Aprovação de processamento externo e status de homologação:** a homologação real com a API do Google Gemini **permanece pendente de staging** (nenhum fallback Grok está ativo nesta fase).
+  - **Local:** `GEMINI_ENABLED=false` e `GEMINI_DATA_PROCESSING_APPROVED=false` por padrão; testes usam adaptadores simulados sem chamadas externas.
+  - **Staging:** exige validação prévia de termos do Google AI, chave dedicada no cofre de variáveis, tarifas configuradas (`GEMINI_*_PRICE_PER_MILLION_USD`) e smoke test controlado.
+  - **Produção:** exige adicionalmente segredos independentes de alta entropia (`ASSISTANT_SESSION_SECRET`, `ASSISTANT_RATE_LIMIT_SECRET`), `ASSISTANT_SESSION_COOKIE_SECURE=true`, `CORS_ALLOWED_ORIGINS` em HTTPS e aprovação humana explícita.
 
 
 ## Ações administrativas assistidas — primeira operação permitida

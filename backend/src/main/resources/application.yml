@@ -58,6 +58,8 @@ security:
     media-upload-max: ${RATE_LIMIT_MEDIA_UPLOAD_MAX:20}
     public-max: ${RATE_LIMIT_PUBLIC_MAX:120}
     admin-sensitive-max: ${RATE_LIMIT_ADMIN_SENSITIVE_MAX:30}
+    dashboard-assistant-max: ${RATE_LIMIT_DASHBOARD_ASSISTANT_MAX:20}
+    dashboard-assistant-metrics-max: ${RATE_LIMIT_DASHBOARD_ASSISTANT_METRICS_MAX:60}
     default-max: ${RATE_LIMIT_DEFAULT_MAX:120}
     peak-max: ${RATE_LIMIT_PEAK_MAX:100}
     peak-window-ms: ${RATE_LIMIT_PEAK_WINDOW_MS:10000}
@@ -104,17 +106,20 @@ app:
       input-price-per-million-usd: ${GEMINI_INPUT_PRICE_PER_MILLION_USD:-1}
       output-price-per-million-usd: ${GEMINI_OUTPUT_PRICE_PER_MILLION_USD:-1}
     grok:
+      # Grok está INATIVO nesta fase (política Gemini-only; nenhuma contingência secundária ativa).
+      # As propriedades abaixo permanecem apenas como configuração reservada; qualquer ativação futura
+      # depende de nova decisão de produto, revisão de privacidade (D-11) e alteração explícita da política Gemini-only.
+      # Configurar GROK_ENABLED=true ou GROK_DATA_PROCESSING_APPROVED=true falha deterministicamente na inicialização.
       enabled: ${GROK_ENABLED:false}
-      # Provedor secundário de contingência (Prioridade 2 — xAI Responses API). Habilite apenas após homologação futura e aprovação de termos da xAI.
       data-processing-approved: ${GROK_DATA_PROCESSING_APPROVED:false}
       api-key: ${GROK_API_KEY:}
       base-url: ${GROK_BASE_URL:https://api.x.ai}
       model: ${GROK_MODEL:grok-4.3}
-      # Esforço de raciocínio explícito (valores aceitos: none, low). Padrão none para baixa latência e previsibilidade de custo.
+      # Configuração reservada de esforço de raciocínio (valores aceitos: none, low) caso o adaptador venha a ser reavaliado.
       reasoning-effort: ${GROK_REASONING_EFFORT:none}
       timeout-ms: ${GROK_TIMEOUT_MS:8000}
       max-output-tokens: ${GROK_MAX_OUTPUT_TOKENS:500}
-      # Tarifas configuráveis por provedor (USD por 1M tokens). Valor negativo = indisponível.
+      # Tarifas reservadas por provedor (USD por 1M tokens). Valor negativo = indisponível.
       input-price-per-million-usd: ${GROK_INPUT_PRICE_PER_MILLION_USD:-1}
       output-price-per-million-usd: ${GROK_OUTPUT_PRICE_PER_MILLION_USD:-1}
   storage:

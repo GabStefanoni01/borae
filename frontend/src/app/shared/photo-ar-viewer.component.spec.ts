@@ -35,7 +35,7 @@ describe('PhotoArViewerComponent', () => {
   it('entra em estado de erro quando a imagem não pode ser carregada para exportação', async () => {
     const fixture = createFixture();
     const component = fixture.componentInstance as any;
-    spyOn(component, 'loadImage').and.returnValue(Promise.reject(new Error('CORS bloqueado')));
+    vi.spyOn(component, 'loadImage').mockRejectedValue(new Error('CORS bloqueado'));
 
     (fixture.nativeElement as HTMLElement).querySelector('.par-start')!.dispatchEvent(new Event('click'));
     await fixture.whenStable();

@@ -94,9 +94,8 @@ public class GastronomicAssistantService {
         PublicRestaurantMenuResponse menu = publicMenuService.getBySlug(slug);
         String inFlightKey = quotaKey + ":" + menu.id();
         if (!inFlightKeys.add(inFlightKey)) {
-            throw new ResponseStatusException(
-                    HttpStatus.TOO_MANY_REQUESTS,
-                    "Já existe uma consulta em andamento para esta sessão. Aguarde a resposta."
+            throw new AssistantExceptionHandler.AssistantConcurrentRequestException(
+                    "Já existe uma consulta em andamento para esta sessão. Aguarde a resposta.", 2L
             );
         }
 

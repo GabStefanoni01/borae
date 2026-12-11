@@ -49,7 +49,7 @@ export class DashboardShellComponent implements OnInit {
       module.group === group &&
       (!['assistente-ia', 'metricas-ia'].includes(module.id) || this.ctx.canEditProfile())
     )
-  })));
+  })).filter(group => group.modules.length > 0));
 
   protected readonly navOpen = signal(false);
   protected readonly accountOpen = signal(false);

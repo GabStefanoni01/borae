@@ -8,6 +8,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import org.springframework.web.server.ResponseStatusException;
+
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
@@ -17,6 +19,33 @@ import java.util.Map;
 @RestControllerAdvice
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class AssistantExceptionHandler {
+
+    @ExceptionHandler(AssistantConcurrentRequestException.class)
+    public ResponseEntity<Map<String, Object>> handleConcurrentRequest(
+            AssistantConcurrentRequestException exception
+    ) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("code", "CONCURRENT_REQUEST_IN_PROGRESS");
+        body.put("message", exception.getReason());
+        body.put("retryAfterSeconds", exception.getRetryAfterSeconds());
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(exception.getRetryAfterSeconds()))
+                .body(body);
+    }
+
+    public static class AssistantConcurrentRequestException extends ResponseStatusException {
+        private final long retryAfterSeconds;
+
+        public AssistantConcurrentRequestException(String reason, long retryAfterSeconds) {
+            super(HttpStatus.TOO_MANY_REQUESTS, reason);
+            this.retryAfterSeconds = Math.max(1L, retryAfterSeconds);
+        }
+
+        public long getRetryAfterSeconds() {
+            return retryAfterSeconds;
+        }
+    }
 
     @ExceptionHandler(AssistantIpRateLimitService.AssistantIpRateLimitExceededException.class)
     public ResponseEntity<Map<String, Object>> handleIpRateLimit(

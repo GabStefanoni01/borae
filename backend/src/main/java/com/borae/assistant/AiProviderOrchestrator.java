@@ -7,16 +7,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * Orquestrador multi-provider do Assistente Gastronômico.
+ * Orquestrador do Assistente Gastronômico e do Copiloto do Dashboard sob a política
+ * <strong>Gemini-only</strong>.
  *
- * <p>Aplica rigorosamente a prioridade determinística:
- * <strong>Prioridade 1 — Gemini → Prioridade 2 — Grok (xAI)</strong>, compartilhando
- * um {@link AiRequestDeadline} monotônico ({@link System#nanoTime()}) por solicitação e
- * preservando todas as tentativas efetivamente realizadas no histórico de uso.</p>
+ * <p>Mantém a abstração de provedores para evolução futura controlada, mas executa exclusivamente o
+ * provedor principal {@link AiProviderId#GEMINI} com {@link AiRequestDeadline} monotônico
+ * ({@link System#nanoTime()}), circuit breaker dedicado e rastreamento fiel de tentativas com e sem
+ * metadados de uso. Nenhum fallback externo (como Grok/xAI) é acionado nesta fase.</p>
  */
 @Service
 public class AiProviderOrchestrator {
@@ -24,6 +24,7 @@ public class AiProviderOrchestrator {
     private static final Logger LOG = LoggerFactory.getLogger(AiProviderOrchestrator.class);
 
     private final AiProvider primaryProvider;
+    @SuppressWarnings("unused")
     private final AiProvider fallbackProvider;
     private final AiProviderConfiguration configuration;
     private final AiProviderCircuitBreaker primaryBreaker;
@@ -66,13 +67,18 @@ public class AiProviderOrchestrator {
         );
     }
 
+    /** Política Gemini-only: somente o Gemini é considerado disponível nesta fase. */
     public boolean hasAnyAvailableProvider() {
-        if (primaryProvider.isAvailable()) {
-            return true;
-        }
-        return configuration.isFallbackEnabled()
-                && fallbackProvider != null
-                && fallbackProvider.isAvailable();
+        return primaryProvider.isAvailable();
+    }
+
+    /** Inicia um deadline monotônico global cobrindo processamento local e chamada externa. */
+    public AiRequestDeadline startDeadline() {
+        return AiRequestDeadline.start(
+                configuration.totalTimeoutMs(),
+                configuration.minFallbackBudgetMs(),
+                nanoClock
+        );
     }
 
     public int maxOutputTokens() {
@@ -93,12 +99,13 @@ public class AiProviderOrchestrator {
     }
 
     /**
-     * Executa a recomendação respeitando estritamente a ordem Gemini → Grok e o deadline monotônico global.
+     * Executa a solicitação exclusivamente no Gemini sob o deadline monotônico global
+     * e o circuit breaker dedicado. Nenhum fallback externo é executado nesta fase.
      */
     public AiProviderResponse recommend(AiProviderRequest request) {
         AiRequestDeadline deadline = request.deadline() != null
                 ? request.deadline()
-                : AiRequestDeadline.start(configuration.totalTimeoutMs(), configuration.minFallbackBudgetMs(), nanoClock);
+                : startDeadline();
 
         if (deadline.isExpired()) {
             throw AiProviderException.skipped(AiProviderId.GEMINI, FailureType.TIMEOUT,
@@ -106,77 +113,31 @@ public class AiProviderOrchestrator {
         }
 
         AiProviderRequest scopedRequest = request.withDeadline(deadline);
-        AiProviderFailure primaryFailure;
 
-        // Prioridade 1 — Gemini sempre precede o Grok
         if (!primaryProvider.isAvailable()) {
-            primaryFailure = AiProviderFailure.skipped(
+            throw AiProviderException.skipped(
                     AiProviderId.GEMINI, FailureType.SERVICE_UNAVAILABLE,
                     "Provedor principal Gemini indisponível ou desabilitado."
             );
-        } else if (!primaryBreaker.allowRequest()) {
-            primaryFailure = AiProviderFailure.skipped(
+        }
+        if (!primaryBreaker.allowRequest()) {
+            LOG.warn("AI provider {} skipped: circuit breaker OPEN", AiProviderId.GEMINI.key());
+            throw AiProviderException.skipped(
                     AiProviderId.GEMINI, FailureType.SERVICE_UNAVAILABLE,
                     "Circuit breaker do provedor principal Gemini aberto."
             );
-            LOG.warn("AI provider {} skipped: circuit breaker OPEN", AiProviderId.GEMINI.key());
-        } else {
-            try {
-                AiProviderResponse response = primaryProvider.recommend(scopedRequest);
-                primaryBreaker.recordSuccess();
-                return response;
-            } catch (AiProviderException exception) {
-                primaryFailure = exception.getFailure();
-                primaryBreaker.recordFailure(primaryFailure.type());
-                logFailure(primaryFailure);
-
-                if (!primaryFailure.allowsFallback(configuration.isFallbackOnAuthOrConfigError())) {
-                    throw exception;
-                }
-            }
         }
-
-        // Prioridade 2 — Grok (no máximo 1 tentativa de contingência limitada ao orçamento restante)
-        if (!canAttemptFallback(primaryFailure, deadline)) {
-            throw new AiProviderException(primaryFailure, List.of());
-        }
-
-        LOG.info("AI fallback triggered: primary={} reason={} -> secondary={} remainingBudgetMs={}",
-                AiProviderId.GEMINI.key(), primaryFailure.type().name(),
-                fallbackProvider.id().key(), deadline.remainingMillis());
 
         try {
-            AiProviderResponse secondaryResponse = fallbackProvider.recommend(scopedRequest);
-            fallbackBreaker.recordSuccess();
-            return secondaryResponse.asFallbackFor(primaryFailure);
-        } catch (AiProviderException secondaryException) {
-            AiProviderFailure secondaryFailure = secondaryException.getFailure();
-            fallbackBreaker.recordFailure(secondaryFailure.type());
-            logFailure(secondaryFailure);
-            throw secondaryException.withPriorAttemptUsage(primaryFailure);
+            AiProviderResponse response = primaryProvider.recommend(scopedRequest);
+            primaryBreaker.recordSuccess();
+            return response;
+        } catch (AiProviderException exception) {
+            AiProviderFailure primaryFailure = exception.getFailure();
+            primaryBreaker.recordFailure(primaryFailure.type());
+            logFailure(primaryFailure);
+            throw exception;
         }
-    }
-
-    private boolean canAttemptFallback(AiProviderFailure primaryFailure, AiRequestDeadline deadline) {
-        if (!configuration.isFallbackEnabled() || fallbackProvider == null) {
-            return false;
-        }
-        if (primaryFailure == null || !primaryFailure.allowsFallback(configuration.isFallbackOnAuthOrConfigError())) {
-            return false;
-        }
-        if (deadline.isExpired() || !deadline.hasOperationalBudget()) {
-            LOG.warn("AI fallback skipped: total deadline budget exhausted (elapsedMs={}, remainingMs={}, budgetMs={})",
-                    deadline.elapsedMillis(), deadline.remainingMillis(), deadline.totalBudgetMs());
-            return false;
-        }
-        if (!fallbackProvider.isAvailable()) {
-            return false;
-        }
-        if (!fallbackBreaker.allowRequest()) {
-            LOG.warn("AI fallback {} skipped: circuit breaker OPEN", fallbackProvider.id().key());
-            return false;
-        }
-        return true;
     }
 
     private static void logFailure(AiProviderFailure failure) {

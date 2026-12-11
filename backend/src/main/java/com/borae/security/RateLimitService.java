@@ -49,6 +49,15 @@ public class RateLimitService {
     private static final Pattern PUBLIC_ASSISTANT_PATH = Pattern.compile(
             "^/api/v1/public/restaurants/[^/]+/assistant(/.*)?$"
     );
+    private static final Pattern DASHBOARD_ASSISTANT_INTERACTION_PATH = Pattern.compile(
+            "^/api/v1/restaurants/[^/]+/assistant/dashboard/interactions$"
+    );
+    private static final Pattern DASHBOARD_ASSISTANT_METRICS_PATH = Pattern.compile(
+            "^/api/v1/restaurants/[^/]+/assistant/dashboard/metrics$"
+    );
+    private static final Pattern DASHBOARD_ASSISTANT_ACTION_PATH = Pattern.compile(
+            "^/api/v1/restaurants/[^/]+/assistant/dashboard/actions(/.*)?$"
+    );
     private static final Pattern ASSISTANT_PATH = Pattern.compile(
             "^/api/v1/restaurants/[^/]+/(assistant|ai|recommendations)(/.*)?$"
     );
@@ -97,6 +106,8 @@ public class RateLimitService {
     private final int mediaUploadMaxRequests;
     private final int publicMaxRequests;
     private final int adminSensitiveMaxRequests;
+    private final int dashboardAssistantMaxRequests;
+    private final int dashboardAssistantMetricsMaxRequests;
     private final int defaultApiMaxRequests;
     private final int peakMaxRequests;
     private final long peakWindowMs;
@@ -122,6 +133,8 @@ public class RateLimitService {
             @Value("${security.rate-limit.media-upload-max:20}") int mediaUploadMaxRequests,
             @Value("${security.rate-limit.public-max:120}") int publicMaxRequests,
             @Value("${security.rate-limit.admin-sensitive-max:30}") int adminSensitiveMaxRequests,
+            @Value("${security.rate-limit.dashboard-assistant-max:20}") int dashboardAssistantMaxRequests,
+            @Value("${security.rate-limit.dashboard-assistant-metrics-max:60}") int dashboardAssistantMetricsMaxRequests,
             @Value("${security.rate-limit.default-max:120}") int defaultApiMaxRequests,
             @Value("${security.rate-limit.peak-max:100}") int peakMaxRequests,
             @Value("${security.rate-limit.peak-window-ms:10000}") long peakWindowMs,
@@ -157,10 +170,42 @@ public class RateLimitService {
         this.mediaUploadMaxRequests = mediaUploadMaxRequests;
         this.publicMaxRequests = publicMaxRequests;
         this.adminSensitiveMaxRequests = adminSensitiveMaxRequests;
+        this.dashboardAssistantMaxRequests = Math.max(1, dashboardAssistantMaxRequests);
+        this.dashboardAssistantMetricsMaxRequests = Math.max(1, dashboardAssistantMetricsMaxRequests);
         this.defaultApiMaxRequests = defaultApiMaxRequests;
         this.peakMaxRequests = peakMaxRequests;
         this.peakWindowMs = peakWindowMs;
         this.attackBlockBaseMs = attackBlockBaseMs;
+    }
+
+    public RateLimitService(
+            JdbcTemplate jdbcTemplate,
+            PlatformTransactionManager transactionManager,
+            SecurityAuditLogger auditLogger,
+            String storageMode,
+            String jwtSecretForHmac,
+            int loginMaxRequests,
+            long loginWindowMs,
+            int loginMaxFailures,
+            long loginLockoutMs,
+            int registerMaxRequests,
+            int invitationAcceptMaxRequests,
+            int invitationSendPerHourMax,
+            int invitationSendPerDayRestaurantMax,
+            int mediaUploadMaxRequests,
+            int publicMaxRequests,
+            int adminSensitiveMaxRequests,
+            int defaultApiMaxRequests,
+            int peakMaxRequests,
+            long peakWindowMs,
+            long attackBlockBaseMs
+    ) {
+        this(jdbcTemplate, transactionManager, auditLogger, storageMode, jwtSecretForHmac,
+                loginMaxRequests, loginWindowMs, loginMaxFailures, loginLockoutMs,
+                registerMaxRequests, invitationAcceptMaxRequests, invitationSendPerHourMax,
+                invitationSendPerDayRestaurantMax, mediaUploadMaxRequests, publicMaxRequests,
+                adminSensitiveMaxRequests, 20, 60, defaultApiMaxRequests,
+                peakMaxRequests, peakWindowMs, attackBlockBaseMs);
     }
 
     public RateLimitService(
@@ -200,6 +245,8 @@ public class RateLimitService {
         this.mediaUploadMaxRequests = mediaUploadMaxRequests;
         this.publicMaxRequests = publicMaxRequests;
         this.adminSensitiveMaxRequests = adminSensitiveMaxRequests;
+        this.dashboardAssistantMaxRequests = 20;
+        this.dashboardAssistantMetricsMaxRequests = 60;
         this.defaultApiMaxRequests = defaultApiMaxRequests;
         this.peakMaxRequests = peakMaxRequests;
         this.peakWindowMs = peakWindowMs;
@@ -545,6 +592,38 @@ public class RateLimitService {
                     false,
                     true,
                     "Muitas solicitações ao assistente em pouco tempo. Tente novamente em instantes."
+            );
+        }
+        if ("POST".equals(safeMethod) && DASHBOARD_ASSISTANT_INTERACTION_PATH.matcher(safePath).matches()) {
+            // Proteção de rajada por usuário autenticado; a cota diária de 100/restaurante
+            // é controlada de forma atômica no PostgreSQL por AssistantQuotaService.
+            return new RateLimitRule(
+                    "dashboard-assistant-interactions",
+                    dashboardAssistantMaxRequests,
+                    MINUTE_MS,
+                    true,
+                    false,
+                    "Muitas consultas ao copiloto em sequência. Aguarde alguns instantes para tentar novamente."
+            );
+        }
+        if ("GET".equals(safeMethod) && DASHBOARD_ASSISTANT_METRICS_PATH.matcher(safePath).matches()) {
+            return new RateLimitRule(
+                    "dashboard-assistant-metrics",
+                    dashboardAssistantMetricsMaxRequests,
+                    MINUTE_MS,
+                    true,
+                    false,
+                    "Muitas atualizações de métricas em sequência. Aguarde alguns instantes."
+            );
+        }
+        if ("POST".equals(safeMethod) && DASHBOARD_ASSISTANT_ACTION_PATH.matcher(safePath).matches()) {
+            return new RateLimitRule(
+                    "dashboard-assistant-actions",
+                    adminSensitiveMaxRequests,
+                    MINUTE_MS,
+                    true,
+                    false,
+                    null
             );
         }
         if (ASSISTANT_PATH.matcher(safePath).matches()) {

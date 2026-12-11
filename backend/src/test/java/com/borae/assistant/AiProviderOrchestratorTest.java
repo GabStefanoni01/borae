@@ -151,7 +151,27 @@ class AiProviderOrchestratorTest {
         assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
                 "gemini", "grok", true, false, 15_000L, 500, 3, 30_000L));
         assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
+                "gemini", "grok", false, true, 15_000L, 500, 3, 30_000L));
+        assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
                 "grok", "gemini", false, false, 15_000L, 500, 3, 30_000L));
+        assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
+                "openai", "grok", false, false, 15_000L, 500, 3, 30_000L));
+        assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
+                "gemini", "grok", false, false, true, false, 15_000L, 500L, 500, 3, 30_000L));
+        assertThrows(IllegalStateException.class, () -> new AiProviderConfiguration(
+                "gemini", "grok", false, false, false, true, 15_000L, 500L, 500, 3, 30_000L));
         assertFalse(AiProviderConfiguration.defaults().isFallbackEnabled());
+        assertFalse(AiProviderConfiguration.defaults().isGrokEnabled());
+    }
+
+    @Test
+    void hasAnyAvailableProviderDependsExclusivelyOnGeminiUnderGeminiOnlyPolicy() {
+        when(gemini.isAvailable()).thenReturn(false);
+        assertFalse(orchestrator.hasAnyAvailableProvider());
+        verifyNoInteractions(grok);
+
+        when(gemini.isAvailable()).thenReturn(true);
+        assertTrue(orchestrator.hasAnyAvailableProvider());
+        verifyNoInteractions(grok);
     }
 }

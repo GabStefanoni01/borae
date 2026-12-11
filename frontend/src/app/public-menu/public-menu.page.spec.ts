@@ -79,7 +79,12 @@ describe('PublicMenuPage', () => {
     const address = [...el.querySelectorAll<HTMLAnchorElement>('.pm-contacts a')].find(a => text(a).includes('Rua das Flores'));
     expect(address?.href).toContain('google.com/maps/search/');
     expect(text(address)).toContain('Rua das Flores, 123 - São Paulo/SP');
-    expect([...el.querySelectorAll('.pm-contacts a')].map(a => a.getAttribute('href'))).toEqual(['https://wa.me/5511999990000', 'tel:1133334444', 'https://instagram.com/cantina']);
+    expect([...el.querySelectorAll('.pm-contacts a')].map(a => a.getAttribute('href'))).toEqual([
+      'https://wa.me/5511999990000',
+      'tel:1133334444',
+      'https://instagram.com/cantina',
+      'https://www.google.com/maps/search/?api=1&query=Rua%20das%20Flores%2C%20123%20-%20S%C3%A3o%20Paulo%2FSP'
+    ]);
   });
 
   it('permite escolher entre vários cardápios publicados', () => {
@@ -115,7 +120,7 @@ describe('PublicMenuPage', () => {
     expect(text(sheet)).toContain('Ingredientes informados pelo restaurante.');
     expect(text(sheet.querySelector('.mp-addons li'))).toMatch(/^Pecorino extra\s*\+ R\$ 6,00$/);
     const buttons = [...sheet.querySelectorAll('button')].map(b => b.getAttribute('aria-label') ?? text(b));
-    expect(buttons).toEqual(['Fechar detalhes', 'Ver em 3D']);
+    expect(buttons).toEqual(['Fechar detalhes', 'Ver em realidade aumentada']);
     expect(buttons.some(b => /pedi|comprar|carrinho|adicionar/i.test(b))).toBe(false);
   });
 
@@ -139,37 +144,37 @@ describe('PublicMenuPage', () => {
     expect(text(el.querySelector('h1'))).toBe('Cantina Bella Vista');
   });
 
-  it('produto com modelo publicado: selo 3D na lista e visualizador só sob demanda', async () => {
+  it('produto com fotografia: selo AR na lista e visualizador fotográfico AR só sob demanda', () => {
     const { el, fixture, loader } = setup();
-    const [withModel, withoutModel] = Array.from(el.querySelectorAll<HTMLButtonElement>('.pm-item'));
-    expect(text(withModel.querySelector('.pm-item-3d'))).toBe('3D');
-    expect(withModel.getAttribute('aria-label')).toContain('disponível em 3D');
-    expect(withoutModel.querySelector('.pm-item-3d')).toBeNull();
+    const [withPhoto, withoutPhoto] = Array.from(el.querySelectorAll<HTMLButtonElement>('.pm-item'));
+    expect(text(withPhoto.querySelector('.pm-item-3d'))).toBe('AR');
+    expect(withPhoto.getAttribute('aria-label')).toContain('fotografia disponível em realidade aumentada');
+    expect(withoutPhoto.querySelector('.pm-item-3d')).toBeNull();
 
-    withModel.click();
+    withPhoto.click();
     fixture.detectChanges();
     expect(loader).not.toHaveBeenCalled();
+    expect(el.querySelector('.pm-sheet bo-photo-ar-viewer')).toBeNull();
     expect(el.querySelector('.pm-sheet model-viewer')).toBeNull();
-    [...el.querySelectorAll<HTMLButtonElement>('.pm-sheet button')].find(b => text(b) === 'Ver em 3D')!.click();
-    fixture.detectChanges();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(loader).toHaveBeenCalledTimes(1);
-    const mv = el.querySelector('.pm-sheet model-viewer')!;
-    expect(mv.getAttribute('src')).toContain('carbonara.glb');
-    expect(mv.getAttribute('poster')).toContain('carbonara.webp');
-    expect(mv.hasAttribute('ar')).toBe(true);
+    expect(el.querySelector<HTMLImageElement>('.pm-sheet .mp-media img')?.src).toContain('carbonara.webp');
 
-    mv.dispatchEvent(new Event('error'));
+    [...el.querySelectorAll<HTMLButtonElement>('.pm-sheet button')].find(b => text(b) === 'Ver em realidade aumentada')!.click();
     fixture.detectChanges();
-    expect(el.querySelector<HTMLImageElement>('.pm-sheet .mv-fallback img')!.src).toContain('carbonara.webp');
+    expect(el.querySelector('.pm-sheet bo-photo-ar-viewer')).not.toBeNull();
+    expect(el.querySelector<HTMLImageElement>('.pm-sheet bo-photo-ar-viewer img')?.src).toContain('carbonara.webp');
+    expect([...el.querySelectorAll<HTMLButtonElement>('.pm-sheet button')].some(b => text(b) === 'Voltar à foto')).toBe(true);
+
+    [...el.querySelectorAll<HTMLButtonElement>('.pm-sheet button')].find(b => text(b) === 'Voltar à foto')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('.pm-sheet bo-photo-ar-viewer')).toBeNull();
+    expect(el.querySelector<HTMLImageElement>('.pm-sheet .mp-media img')?.src).toContain('carbonara.webp');
   });
 
-  it('produto sem modelo não oferece 3D', () => {
+  it('produto sem fotografia não oferece realidade aumentada', () => {
     const { el, fixture } = setup();
     el.querySelectorAll<HTMLButtonElement>('.pm-item')[1].click();
     fixture.detectChanges();
-    expect([...el.querySelectorAll('.pm-sheet button')].some(b => text(b) === 'Ver em 3D')).toBe(false);
+    expect([...el.querySelectorAll('.pm-sheet button')].some(b => text(b) === 'Ver em realidade aumentada')).toBe(false);
   });
 
   it('integra o assistente gastronômico ao cardápio público e abre detalhes ao clicar na recomendação', () => {

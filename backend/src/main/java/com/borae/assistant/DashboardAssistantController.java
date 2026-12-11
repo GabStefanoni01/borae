@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/api/v1/restaurants/{restaurantId}/assistant/dashboard")
@@ -61,6 +62,7 @@ public class DashboardAssistantController {
     private final AiProviderOrchestrator orchestrator;
     private final ObjectMapper mapper;
     private final JdbcTemplate jdbc;
+    private final Set<String> inFlightKeys = ConcurrentHashMap.newKeySet();
 
     public DashboardAssistantController(
             UserAccountRepository users,
@@ -92,35 +94,62 @@ public class DashboardAssistantController {
             @Valid @RequestBody DashboardAssistantRequest request,
             Authentication authentication
     ) {
-        Restaurant restaurant = authorizedRestaurant(restaurantId, authentication);
-        AssistantQuotaService.QuotaConsumption quota;
-        try {
-            quota = quotas.consumeRestaurantInteraction(restaurantId);
-        } catch (AssistantQuotaService.AssistantQuotaExceededException exception) {
-            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "O limite diário de 100 interações de IA deste restaurante foi atingido.");
+        AuthorizedAccess access = authorizedAccess(restaurantId, authentication);
+        Restaurant restaurant = access.restaurant();
+
+        String inFlightKey = access.user().getId() + ":" + restaurantId;
+        if (!inFlightKeys.add(inFlightKey)) {
+            throw new AssistantExceptionHandler.AssistantConcurrentRequestException(
+                    "Já existe uma consulta em andamento. Aguarde a resposta.", 2L
+            );
         }
 
-        long started = System.nanoTime();
         try {
-            String context = mapper.writeValueAsString(businessContext.build(restaurant));
-            AiProviderResponse response = orchestrator.recommend(new AiProviderRequest(
-                    SYSTEM_INSTRUCTION, request.message().trim(), context,
-                    orchestrator.maxOutputTokens(), null
-            ));
-            metrics.recordInteractionOutcome(restaurantId, elapsedMillis(started), false,
-                    false, List.of(), response.attempts());
-            return new DashboardAssistantResponse(response.answer(), quota.remainingRestaurant(),
-                    quota.resetsAt().toString());
-        } catch (AiProviderException exception) {
-            metrics.recordProviderError(restaurantId);
-            metrics.recordInteractionOutcome(restaurantId, elapsedMillis(started), false,
-                    false, List.of(), exception.getAttemptUsages());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "O assistente está temporariamente indisponível. Tente novamente em instantes.");
-        } catch (JsonProcessingException exception) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Não foi possível preparar o contexto do restaurante.");
+            if (!orchestrator.hasAnyAvailableProvider()) {
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "O assistente está temporariamente indisponível. Tente novamente em instantes.");
+            }
+
+            // Consome cota compartilhada do restaurante somente após confirmar autorização, ausência de duplicidade e provedor habilitado.
+            AssistantQuotaService.QuotaConsumption quota = quotas.consumeRestaurantInteraction(restaurantId);
+
+            long started = System.nanoTime();
+            AiRequestDeadline deadline = orchestrator.startDeadline();
+            try {
+                String context = mapper.writeValueAsString(businessContext.build(restaurant));
+                AiProviderResponse response = orchestrator.recommend(new AiProviderRequest(
+                        SYSTEM_INSTRUCTION, request.message().trim(), context,
+                        orchestrator.maxOutputTokens(), deadline
+                ));
+                String answer = safe(response.answer()).trim();
+                boolean emptyAnswer = answer.isBlank();
+                metrics.recordProviderSuccess(restaurantId, response.provider(), response.usedFallbackProvider());
+                metrics.recordInteractionOutcome(restaurantId, elapsedMillis(started), false,
+                        emptyAnswer, List.of(), response.attempts());
+                return new DashboardAssistantResponse(answer, quota.remainingRestaurant(),
+                        quota.resetsAt().toString());
+            } catch (AiProviderException exception) {
+                if (exception.getFailure().type() == AiProviderFailure.FailureType.SAFETY_REFUSAL) {
+                    metrics.recordSafetyRefusal(restaurantId);
+                    metrics.recordInteractionOutcome(restaurantId, elapsedMillis(started), false,
+                            true, List.of(), exception.getAttemptUsages());
+                    return new DashboardAssistantResponse(
+                            "Não consigo responder a esse pedido. Posso ajudar apenas com gestão e cardápio do restaurante.",
+                            quota.remainingRestaurant(),
+                            quota.resetsAt().toString()
+                    );
+                }
+                metrics.recordProviderError(restaurantId);
+                metrics.recordInteractionOutcome(restaurantId, elapsedMillis(started), false,
+                        false, List.of(), exception.getAttemptUsages());
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                        "O assistente está temporariamente indisponível. Tente novamente em instantes.");
+            } catch (JsonProcessingException exception) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Não foi possível preparar o contexto do restaurante.");
+            }
+        } finally {
+            inFlightKeys.remove(inFlightKey);
         }
     }
 
@@ -172,7 +201,7 @@ public class DashboardAssistantController {
             @RequestParam(defaultValue = "7") int days,
             Authentication authentication
     ) {
-        authorizedRestaurant(restaurantId, authentication);
+        authorizedAccess(restaurantId, authentication);
         int safeDays = Math.max(1, Math.min(days, 30));
         LocalDate today = LocalDate.now(AssistantQuotaService.BUSINESS_ZONE);
         LocalDate from = today.minusDays(safeDays - 1L);
@@ -202,17 +231,25 @@ public class DashboardAssistantController {
         long interactions = totals.getOrDefault("INTERACTIONS", 0L);
         long latencySamples = totals.getOrDefault("LATENCY_SAMPLES", 0L);
         long latencyTotal = totals.getOrDefault("LATENCY_TOTAL_MS", 0L);
-        long tokens = totals.getOrDefault("INPUT_TOKENS", 0L) + totals.getOrDefault("OUTPUT_TOKENS", 0L);
+        long inputTokens = totals.getOrDefault("INPUT_TOKENS", 0L);
+        long outputTokens = totals.getOrDefault("OUTPUT_TOKENS", 0L);
         long costMicroUsd = totals.getOrDefault("ESTIMATED_COST_MICRO_USD", 0L);
+        long unavailableCostCount = totals.getOrDefault("ESTIMATED_COST_UNAVAILABLE", 0L);
+        long unknownUsageCount = totals.getOrDefault("PROVIDER_GEMINI_USAGE_UNKNOWN", 0L)
+                + totals.getOrDefault("PROVIDER_GROK_USAGE_UNKNOWN", 0L);
+        Double estimatedCostUsd = (costMicroUsd == 0L && unavailableCostCount > 0L)
+                ? null
+                : (costMicroUsd / 1_000_000.0);
 
         return new DashboardAssistantMetrics(
                 safeDays, from.toString(), today.toString(), interactions,
                 consumed == null ? 0L : consumed,
                 AssistantQuotaService.RESTAURANT_DAILY_LIMIT,
-                totals.getOrDefault("INPUT_TOKENS", 0L),
-                totals.getOrDefault("OUTPUT_TOKENS", 0L),
-                costMicroUsd / 1_000_000.0,
-                totals.getOrDefault("ESTIMATED_COST_UNAVAILABLE", 0L),
+                inputTokens,
+                outputTokens,
+                unknownUsageCount,
+                estimatedCostUsd,
+                unavailableCostCount,
                 latencySamples == 0 ? 0L : latencyTotal / latencySamples,
                 totals.getOrDefault("PROVIDER_ERRORS", 0L),
                 totals.getOrDefault("NO_RESULTS", 0L),
@@ -221,23 +258,29 @@ public class DashboardAssistantController {
     }
 
     private UserAccount authenticatedUser(Authentication authentication) {
+        if (authentication == null || authentication.getName() == null || authentication.getName().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida.");
+        }
         return users.findByEmail(authentication.getName())
                 .filter(UserAccount::isActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sessão inválida."));
     }
 
-    private Restaurant authorizedRestaurant(UUID restaurantId, Authentication authentication) {
+    private AuthorizedAccess authorizedAccess(UUID restaurantId, Authentication authentication) {
         UserAccount user = authenticatedUser(authentication);
         RestaurantMembership membership = memberships
                 .findByUser_IdAndRestaurant_IdAndActiveTrue(user.getId(), restaurantId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Você não tem acesso a este restaurante."));
+        Restaurant restaurant = restaurants.findById(restaurantId)
+                .filter(Restaurant::isActive)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Você não tem acesso a este restaurante."));
         if (membership.getRole() != RestaurantRole.OWNER && membership.getRole() != RestaurantRole.MANAGER) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Somente proprietários e gerentes podem usar o assistente de gestão.");
         }
-        return restaurants.findById(restaurantId)
-                .filter(Restaurant::isActive)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Restaurante não encontrado."));
+        return new AuthorizedAccess(user, restaurant);
     }
+
+    private record AuthorizedAccess(UserAccount user, Restaurant restaurant) {}
 
     private static String safe(String value) {
         return value == null ? "" : value;
@@ -282,7 +325,8 @@ public class DashboardAssistantController {
 
     public record DashboardAssistantMetrics(
             int days, String from, String to, long interactions, long consumedToday, int dailyLimit,
-            long inputTokens, long outputTokens, double estimatedCostUsd, long unavailableCostCount,
-            long averageLatencyMs, long providerErrors, long noResults, List<DailyMetric> daily
+            long inputTokens, long outputTokens, long unknownUsageCount, Double estimatedCostUsd,
+            long unavailableCostCount, long averageLatencyMs, long providerErrors, long noResults,
+            List<DailyMetric> daily
     ) {}
 }
